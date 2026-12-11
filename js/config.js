@@ -5,7 +5,7 @@ export const SUPABASE_URL = 'https://nxmiqdjjdwzscxlsthgv.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_8LO7qMbCtluSqT8lEdw41A_2kdzETa4';
 
 export const VERSION = '0.2';
-export const BUILD = '6';
+export const BUILD = '7';
 export const BUILD_DATE = '11 december 2026';
 
 export const CHANGELOG = [

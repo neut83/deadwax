@@ -969,13 +969,19 @@ const truthy = v => v === true || /^(1|true|ja|yes|x)$/i.test(String(v || '').tr
 const albumKey = a => `${String(a.artist).trim().toLowerCase()}|${String(a.title).trim().toLowerCase()}|${Number(a.year) || ''}`;
 
 function importData() {
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,.csv,application/json,text/csv';
-  inp.onchange = async () => {
-    const file = inp.files[0]; if (!file) return;
-    const text = await file.text();
+  // Safari geeft alleen een 'change' als het veld in de pagina staat
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,.csv,.txt,application/json,text/csv,text/plain';
+  inp.style.cssText = 'position:fixed;left:-9999px;opacity:0'; document.body.appendChild(inp);
+  let handled = false;
+  const onPick = async () => {
+    if (handled) return; handled = true;
+    const file = inp.files[0]; inp.remove(); if (!file) return;
+    toast('Bestand inlezen…');
+    let text;
+    try { text = await file.text(); } catch (e) { return toast('Bestand niet leesbaar: ' + errMsg(e)); }
     let albums, subDefs = [];
     try {
-      if (/\.json$/i.test(file.name)) { const j = JSON.parse(text); albums = j.albums || j; subDefs = j.subgenres || []; }
+      if (/\.json(\.txt)?$/i.test(file.name) || /^\s*[\[{]/.test(text)) { const j = JSON.parse(text); albums = j.albums || j; subDefs = j.subgenres || []; }
       else albums = parseCsv(text);
       albums = albums.map(r => ({ ...r, subgenres: Array.isArray(r.subgenres) ? r.subgenres : String(r.subgenres || '').split(/[;|,]/).map(s => s.trim()).filter(Boolean),
         main_genres: Array.isArray(r.main_genres) ? r.main_genres : String(r.main_genres || '').split(/[;|,]/).map(s => s.trim()).filter(Boolean) }));
@@ -987,6 +993,7 @@ function importData() {
     if (!await confirmDialog('Importeren?', `${n(fresh.length, 'nieuw album', 'nieuwe albums')} gevonden in ${file.name}${skipped ? `. ${n(skipped, 'album staat', 'albums staan')} er al in of ${skipped === 1 ? 'mist' : 'missen'} artiest of titel` : ''}.`, 'Importeren', false)) return;
     runImport(fresh, subDefs, file.name);
   };
+  inp.addEventListener('change', onPick); inp.addEventListener('input', onPick);
   inp.click();
 }
 
