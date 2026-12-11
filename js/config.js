@@ -5,10 +5,11 @@ export const SUPABASE_URL = 'https://nxmiqdjjdwzscxlsthgv.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_8LO7qMbCtluSqT8lEdw41A_2kdzETa4';
 
 export const VERSION = '0.2';
-export const BUILD = '7';
+export const BUILD = '8';
 export const BUILD_DATE = '11 december 2026';
 
 export const CHANGELOG = [
+  { title: 'Versie 0.2 · build 8', items: ['Bijwerken via MusicBrainz: niet-gekoppelde albums opzoeken en de hele collectie vergelijken in één ronde', 'Verschillen: per album kiezen wat je overneemt; uitgevinkte verschillen komen niet terug', 'Ontbrekende links naar Qobuz, Spotify, Tidal en Apple Music worden automatisch toegevoegd', 'Koppelen aan Qobuz: zoeken en link plakken', 'Opnieuw zoeken in MusicBrainz vanuit Bewerken', 'Nalopen met zoekknop, vaste teller en Naam overnemen', 'Alles open of dicht in Mijn collectie', 'Afspelen zonder link opent de Qobuz-speler in plaats van de winkel'] },
   { title: 'Versie 0.2 · build 6', items: ['Aanvullen via MusicBrainz: hoes, jaar, label, land en genres', 'Nalopen: zelf het juiste album kiezen bij twijfel'] },
   { title: 'Versie 0.2 · build 5', items: [
     'Vegen om weg te halen in Nieuw, met Ongedaan maken',

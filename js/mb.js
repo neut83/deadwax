@@ -57,24 +57,46 @@ export async function searchAlbums(q) {
   return [];
 }
 
-// Label, land en genres bij een gekozen album. Mag mislukken: dan blijven die velden leeg.
+// Streaminglinks uit de url-relaties van MusicBrainz
+const LINK_HOSTS = [[/(^|\.)qobuz\.com$/, 'qobuz_url'], [/(^|\.)spotify\.com$/, 'spotify_url'], [/(^|\.)tidal\.com$/, 'tidal_url'], [/music\.apple\.com$/, 'apple_music_url']];
+function linksFrom(rels, out = {}) {
+  for (const r of rels || []) {
+    const u = r.url?.resource; if (!u || !/^https:/i.test(u)) continue;
+    try { const h = new URL(u).hostname; for (const [re, f] of LINK_HOSTS) if (re.test(h) && !out[f] && /album|release/i.test(u)) out[f] = u; } catch {}
+  }
+  return out;
+}
+
+// Alles wat MusicBrainz over een album weet: naam, artiest, jaar, label, land, genres en streaminglinks.
+// Mag deels mislukken: wat niet lukt, blijft leeg.
 export async function albumDetails(r) {
-  const out = { label: null, country: null, genres: [] };
+  const out = { title: null, artist: null, year: null, label: null, country: null, genres: [], links: {} };
   try {
-    const rg = await mb(`release-group/${r.mbid}?inc=genres+tags+releases`);
+    const rg = await mb(`release-group/${r.mbid}?inc=genres+tags+releases+artist-credits+url-rels`);
+    out.title = rg.title || null;
+    const ac = rg['artist-credit'] || [];
+    out.artist = ac[0]?.artist?.id === VARIOUS ? 'Various Artists' : (creditName(ac) || null);
+    out.year = Number((rg['first-release-date'] || '').slice(0, 4)) || null;
     out.genres = [...(rg.genres || [])].sort((a, b) => b.count - a.count).map(g => g.name).slice(0, 5);
     if (!out.genres.length) out.genres = [...(rg.tags || [])].sort((a, b) => b.count - a.count).map(g => g.name).slice(0, 3);
-    if (r.artistId && r.artistId !== VARIOUS) {
-      const a = await mb(`artist/${r.artistId}`);
+    linksFrom(rg.relations, out.links);
+    const artistId = r.artistId || ac[0]?.artist?.id;
+    if (artistId && artistId !== VARIOUS) {
+      const a = await mb(`artist/${artistId}`);
       out.country = a.country || a.area?.['iso-3166-1-codes']?.[0] || null;
     }
     const rels = (rg.releases || []).filter(x => x.status === 'Official').sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
-    for (const r0 of rels.slice(0, 3)) {
-      const rel = await mb(`release/${r0.id}?inc=labels`);
-      out.label = rel['label-info']?.find(li => li.label && li.label.name !== '[no label]')?.label.name || null;
-      if (out.label) break;
+    for (const r0 of rels.slice(0, 2)) {
+      const rel = await mb(`release/${r0.id}?inc=labels+url-rels`);
+      if (!out.label) out.label = rel['label-info']?.find(li => li.label && li.label.name !== '[no label]')?.label.name || null;
+      linksFrom(rel.relations, out.links);
+      if (out.label && out.links.qobuz_url) break;
     }
-  } catch (e) { console.warn(e); }
+  } catch (e) {
+    // Geen verbinding of MusicBrainz is te druk: doorgeven, zodat een ronde kan pauzeren in plaats van 'niets gevonden' te melden
+    if (/verbinding|reageert niet|fout (503|429)/.test(String(e.message))) throw e;
+    console.warn(e);
+  }
   return out;
 }
 

@@ -1,6 +1,6 @@
 // Deadwax · service worker. Bewaart de app zelf, zodat hij snel en ook offline opstart.
 // Verhoog VERSION bij elke update: de app haalt dan de nieuwe versie op en ververst zichzelf.
-const VERSION = 'deadwax-0.2-7';
+const VERSION = 'deadwax-0.2-8';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/db.js', 'js/mb.js', 'js/ui.js', 'js/genres.js', 'js/icons.js', 'js/config.js', 'js/vendor/supabase.js',
   'img/logo.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png',
