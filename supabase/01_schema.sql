@@ -10,9 +10,9 @@ create table if not exists public.main_genres (
 );
 
 insert into public.main_genres (id, name, sort) values
-  (1,'Pop',1),(2,'Rock',2),(3,'Metal',3),(4,'Punk',4),(5,'Hiphop',5),
-  (6,'R&B',6),(7,'Elektronisch',7),(8,'Jazz',8),(9,'Blues',9),(10,'Country',10),
-  (11,'Folk',11),(12,'Reggae',12),(13,'Wereldmuziek',13),(14,'Klassiek',14),(15,'Soundtrack',15)
+  (1,'Pop',1),(2,'Rock',2),(3,'Metal',3),(4,'Punk',4),(5,'Hip hop',5),
+  (6,'R&B',6),(7,'Electronic',7),(8,'Jazz',8),(9,'Blues',9),(10,'Country',10),
+  (11,'Folk',11),(12,'Reggae',12),(13,'World',13),(14,'Classical',14),(15,'Soundtrack',15)
 on conflict (id) do update set name = excluded.name, sort = excluded.sort;
 
 -- ───────────────────────────── Subgenres (vrije tags, gekoppeld aan hoofdgenres)
@@ -65,7 +65,7 @@ create table if not exists public.album_subgenres (
 
 -- updated_at automatisch bijwerken
 create or replace function public.touch_updated_at() returns trigger
-language plpgsql as $$ begin new.updated_at = now(); return new; end $$;
+language plpgsql set search_path = '' as $$ begin new.updated_at = now(); return new; end $$;
 
 drop trigger if exists albums_touch on public.albums;
 create trigger albums_touch before update on public.albums
@@ -107,8 +107,9 @@ create policy "eigen albums" on public.albums
 drop policy if exists "eigen album-subgenres" on public.album_subgenres;
 create policy "eigen album-subgenres" on public.album_subgenres
   for all to authenticated
-  using (exists (select 1 from public.albums a where a.id = album_id and a.user_id = auth.uid()))
-  with check (exists (select 1 from public.albums a where a.id = album_id and a.user_id = auth.uid()));
+  using (exists (select 1 from public.albums a where a.id = album_id and a.user_id = (select auth.uid())))
+  with check (exists (select 1 from public.albums a where a.id = album_id and a.user_id = (select auth.uid()))
+          and exists (select 1 from public.subgenres s where s.id = subgenre_id and s.user_id = (select auth.uid())));
 
 drop policy if exists "eigen instellingen" on public.settings;
 create policy "eigen instellingen" on public.settings

@@ -3,30 +3,38 @@ import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 const ALBUM_FIELDS = ['artist', 'title', 'year', 'label', 'country', 'is_compilation', 'status', 'is_favorite',
   'cover_url', 'musicbrainz_id', 'spotify_url', 'qobuz_url', 'tidal_url', 'apple_music_url'];
+const LINKS = ['cover_url', 'spotify_url', 'qobuz_url', 'tidal_url', 'apple_music_url'];
 
 export function pickAlbumFields(a) {
   const o = {};
-  for (const k of ALBUM_FIELDS) if (k in a) o[k] = a[k] === '' ? null : a[k];
+  for (const k of ALBUM_FIELDS) if (k in a) o[k] = a[k] === '' || a[k] === undefined ? null : a[k];
+  for (const k of LINKS) if (o[k] && !/^https:\/\//i.test(o[k])) o[k] = null; // alleen https-links
   if (o.country) o.country = String(o.country).toUpperCase().slice(0, 2);
-  if (o.year != null) o.year = Number(o.year) || null;
+  if ('year' in o) o.year = Number(o.year) || null;
+  if (typeof o.artist === 'string') o.artist = o.artist.trim();
+  if (typeof o.title === 'string') o.title = o.title.trim();
   return o;
 }
 
 export async function makeDb() {
   if (new URLSearchParams(location.search).has('demo')) return demoDb();
-  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-  return supaDb(createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } }));
+  const { createClient } = await import('./vendor/supabase.js');
+  const fetchT = (url, opts = {}) => fetch(url, { ...opts, signal: opts.signal || AbortSignal.timeout(20000) });
+  return supaDb(createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: fetchT } }));
 }
 
 function check({ data, error }) { if (error) throw new Error(error.message); return data; }
+const missingRpc = e => /could not find the function|PGRST202|does not exist/i.test(e.message);
 
 function supaDb(sb) {
-  return {
+  let hasRpc = true;
+  const db = {
     demo: false,
     async session() { return check(await sb.auth.getSession()).session; },
-    onAuth(cb) { sb.auth.onAuthStateChange((_e, s) => cb(s)); },
+    onAuth(cb) { sb.auth.onAuthStateChange((event, s) => cb(event, s)); },
     async signIn(email, password) { return check(await sb.auth.signInWithPassword({ email, password })); },
     async signOut() { await sb.auth.signOut(); },
+    async refresh() { const { data, error } = await sb.auth.refreshSession(); return !error && !!data.session; },
 
     async loadAll() {
       const mains = check(await sb.from('main_genres').select('*').order('sort'));
@@ -34,8 +42,9 @@ function supaDb(sb) {
       const subgenres = subsRaw.map(s => ({ id: s.id, name: s.name, mains: s.subgenre_main_genres.map(x => x.main_genre_id) }));
       const albums = [];
       for (let from = 0; ; from += 1000) {
-        const page = check(await sb.from('albums').select('*, album_subgenres(subgenre_id)').order('added_at', { ascending: false }).range(from, from + 999));
-        for (const a of page) { a.subgenres = a.album_subgenres.map(x => x.subgenre_id); delete a.album_subgenres; albums.push(a); }
+        const page = check(await sb.from('albums').select('*, album_subgenres(*)')
+          .order('added_at', { ascending: false }).order('id').range(from, from + 999));
+        for (const a of page) { a.subgenres = a.album_subgenres.sort((x, y) => (x.position ?? 0) - (y.position ?? 0)).map(x => x.subgenre_id); delete a.album_subgenres; albums.push(a); }
         if (page.length < 1000) break;
       }
       let settings = check(await sb.from('settings').select('*').maybeSingle());
@@ -43,15 +52,31 @@ function supaDb(sb) {
       return { mains, subgenres, albums, settings };
     },
 
+    // Album en subgenres in één keer (database-functie save_album). Valt terug op losse stappen als die nog niet bestaat.
     async saveAlbum(album, subgenreIds) {
       const row = pickAlbumFields(album);
+      if (hasRpc) {
+        try {
+          const saved = check(await sb.rpc('save_album', { p_album: { ...row, id: album.id || null }, p_subgenres: subgenreIds }));
+          saved.subgenres = [...subgenreIds]; return saved;
+        } catch (e) { if (!missingRpc(e)) throw e; hasRpc = false; }
+      }
       let saved;
       if (album.id) saved = check(await sb.from('albums').update(row).eq('id', album.id).select().single());
       else saved = check(await sb.from('albums').insert(row).select().single());
       check(await sb.from('album_subgenres').delete().eq('album_id', saved.id));
-      if (subgenreIds.length) check(await sb.from('album_subgenres').insert(subgenreIds.map(id => ({ album_id: saved.id, subgenre_id: id }))));
+      if (subgenreIds.length) check(await sb.from('album_subgenres').insert(subgenreIds.map((id, i) => ({ album_id: saved.id, subgenre_id: id, position: i + 1 }))));
       saved.subgenres = [...subgenreIds];
       return saved;
+    },
+    // items: [{ ...album, subgenre_ids: [] }]
+    async importAlbums(items) {
+      if (hasRpc) {
+        try { return check(await sb.rpc('import_albums', { p_items: items.map(i => ({ ...pickAlbumFields(i), added_at: i.added_at || null, subgenre_ids: i.subgenre_ids })) })); }
+        catch (e) { if (!missingRpc(e)) throw e; hasRpc = false; }
+      }
+      for (const i of items) await db.saveAlbum(i, i.subgenre_ids);
+      return items.length;
     },
     async updateAlbum(id, patch) { return check(await sb.from('albums').update(pickAlbumFields(patch)).eq('id', id).select().single()); },
     async deleteAlbums(ids) { for (let i = 0; i < ids.length; i += 200) check(await sb.from('albums').delete().in('id', ids.slice(i, i + 200))); },
@@ -66,18 +91,20 @@ function supaDb(sb) {
       check(await sb.from('subgenre_main_genres').delete().eq('subgenre_id', id));
       if (mains.length) check(await sb.from('subgenre_main_genres').insert(mains.map(m => ({ subgenre_id: id, main_genre_id: m }))));
     },
+    async mergeSubgenres(from, into) { check(await sb.rpc('merge_subgenres', { p_from: from, p_into: into })); },
     async deleteSubgenre(id) { check(await sb.from('subgenres').delete().eq('id', id)); },
-    async saveSettings(patch) { return check(await sb.from('settings').update(patch).eq('user_id', (await this.session()).user.id).select().single()); },
+    async saveSettings(patch) { const s = await db.session(); return check(await sb.from('settings').update(patch).eq('user_id', s.user.id).select().single()); },
   };
+  return db;
 }
 
 // ───────────────── Demo: zelfde interface, alles in het geheugen
 function demoDb() {
-  const mains = ['Pop', 'Rock', 'Metal', 'Punk', 'Hiphop', 'R&B', 'Elektronisch', 'Jazz', 'Blues', 'Country', 'Folk', 'Reggae', 'Wereldmuziek', 'Klassiek', 'Soundtrack']
+  const mains = ['Pop', 'Rock', 'Metal', 'Punk', 'Hip hop', 'R&B', 'Electronic', 'Jazz', 'Blues', 'Country', 'Folk', 'Reggae', 'World', 'Classical', 'Soundtrack']
     .map((name, i) => ({ id: i + 1, name, sort: i + 1 }));
   let sid = 1;
-  const subgenres = [['progressive metal', [3]], ['groove metal', [3]], ['hardcore', [3]], ['indie rock', [2]], ['post-punk', [4, 2]],
-    ['ambient', [7]], ['soul', [6]], ['americana', [10, 11]], ['spiritual jazz', [8]], ['stoner rock', [2, 3]]]
+  const subgenres = [['Progressive metal', [3]], ['Groove metal', [3]], ['Hardcore', [3]], ['Indie rock', [2]], ['Post-punk', [4, 2]],
+    ['Ambient', [7]], ['Soul', [6]], ['Americana', [10, 11]], ['Spiritual jazz', [8]], ['Stoner rock', [2, 3]]]
     .map(([name, m]) => ({ id: sid++, name, mains: m }));
   const names = [['Cinder Crown', 'Vessel of Ash'], ['Late Bloom', 'Nadia Ross'], ['Old Roads', 'Kestrel Field'], ['Static Bloom', 'Teeth of June'],
     ['Low Light', 'Marrow'], ['Nightglass', 'Aurum Drift'], ['Saltwater Hymns', 'Hollow Tide'], ['Weight of Salt', 'Grey Harbour'],
@@ -85,30 +112,33 @@ function demoDb() {
     ['Copper Sky', 'The Wayfarers'], ['Undertow', 'Sable'], ['Ember Season', 'Vessel of Ash'], ['Night Swimmers', 'Coral'],
     ['Quiet Engines', 'Arlo Kade'], ['Hearth', 'Juniper Lane']];
   const countries = ['NL', 'FR', 'US', 'GB', 'SE', 'BE', 'DE', 'NO', 'CA', 'AU'];
-  const albums = names.map(([title, artist], i) => ({
+  let albums = names.map(([title, artist], i) => ({
     id: 'demo-' + i, artist, title, year: 2026 - (i % 6), label: ['Roadrunner', 'Sub Pop', 'Relapse', 'Warp', 'Nonesuch', '4AD'][i % 6],
-    country: countries[i % countries.length], is_compilation: false, status: i < 6 ? 'nieuw' : 'collectie', is_favorite: i % 4 === 1,
+    country: countries[i % countries.length], is_compilation: i === 13, status: i < 6 ? 'nieuw' : 'collectie', is_favorite: i % 4 === 1,
     cover_url: null, musicbrainz_id: null, spotify_url: null, qobuz_url: 'https://open.qobuz.com/album/demo', tidal_url: null, apple_music_url: null,
     added_at: new Date(Date.now() - i * 86400000 * 3).toISOString(), subgenres: [(i % 10) + 1, ((i + 3) % 10) + 1],
   }));
   let settings = { preferred_service: 'qobuz', year_end_reminder: true };
-  const wait = (ms = 250) => new Promise(r => setTimeout(r, ms));
+  const wait = (ms = 200) => new Promise(r => setTimeout(r, ms));
   let n = 100;
-  return {
+  const db = {
     demo: true,
     async session() { return { user: { email: 'demo@deadwax' } }; },
-    onAuth() {}, async signIn() {}, async signOut() { location.search = ''; },
-    async loadAll() { await wait(700); return structuredClone({ mains, subgenres, albums, settings }); },
+    onAuth() {}, async signIn() {}, async signOut() { location.search = ''; }, async refresh() { return true; },
+    async loadAll() { await wait(600); return structuredClone({ mains, subgenres, albums, settings }); },
     async saveAlbum(album, ids) {
       await wait(); const row = { ...pickAlbumFields(album), subgenres: [...ids] };
       if (album.id) { const a = albums.find(x => x.id === album.id); Object.assign(a, row); return structuredClone(a); }
-      const a = { id: 'demo-' + (n++), added_at: new Date().toISOString(), ...row }; albums.unshift(a); return structuredClone(a);
+      const a = { id: 'demo-' + (n++), added_at: album.added_at || new Date().toISOString(), ...row }; albums.unshift(a); return structuredClone(a);
     },
-    async updateAlbum(id, patch) { await wait(100); const a = albums.find(x => x.id === id); Object.assign(a, pickAlbumFields(patch)); return structuredClone(a); },
-    async deleteAlbums(ids) { await wait(); for (const id of ids) albums.splice(albums.findIndex(a => a.id === id), 1); },
-    async createSubgenre(name, m) { await wait(100); const s = { id: sid++, name, mains: [...m] }; subgenres.push(s); return structuredClone(s); },
+    async importAlbums(items) { for (const i of items) await db.saveAlbum(i, i.subgenre_ids); return items.length; },
+    async updateAlbum(id, patch) { await wait(80); const a = albums.find(x => x.id === id); Object.assign(a, pickAlbumFields(patch)); return structuredClone(a); },
+    async deleteAlbums(ids) { await wait(); albums = albums.filter(a => !ids.includes(a.id)); },
+    async createSubgenre(name, m) { await wait(60); if (subgenres.some(s => s.name.toLowerCase() === name.toLowerCase())) throw new Error('duplicate key value violates unique constraint'); const s = { id: sid++, name, mains: [...m] }; subgenres.push(s); return structuredClone(s); },
     async updateSubgenre(id, name, m) { const s = subgenres.find(x => x.id === id); s.name = name; s.mains = [...m]; },
+    async mergeSubgenres(from, into) { for (const a of albums) { if (a.subgenres.includes(from)) a.subgenres = [...new Set(a.subgenres.map(x => x === from ? into : x))]; } subgenres.splice(subgenres.findIndex(s => s.id === from), 1); },
     async deleteSubgenre(id) { subgenres.splice(subgenres.findIndex(s => s.id === id), 1); for (const a of albums) a.subgenres = a.subgenres.filter(x => x !== id); },
     async saveSettings(p) { settings = { ...settings, ...p }; return structuredClone(settings); },
   };
+  return db;
 }
