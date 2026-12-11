@@ -1,5 +1,5 @@
 // Deadwax · app
-import { makeDb, pickAlbumFields } from './db.js';
+import { makeDb, pickAlbumFields, COVER_PATH } from './db.js';
 import { ic } from './icons.js';
 import { searchAlbums, albumDetails, parseShared, spotifyTitle, coverUrl } from './mb.js';
 import { genreName, genreKey, canonKey, mainFor as mainForIn, similar, guessMains } from './genres.js';
@@ -9,7 +9,7 @@ import { VERSION, BUILD, BUILD_DATE, CHANGELOG } from './config.js';
 const year = () => new Date().getFullYear();
 const SERVICES = { qobuz: ['Qobuz', 'qobuz_url'], spotify: ['Spotify', 'spotify_url'], tidal: ['Tidal', 'tidal_url'], apple_music: ['Apple Music', 'apple_music_url'] };
 const SEARCH_URL = {
-  qobuz: q => `https://play.qobuz.com/search?q=${q}`, spotify: q => `https://open.spotify.com/search/${q}`,
+  qobuz: q => `https://www.qobuz.com/nl-nl/search?q=${q}`, spotify: q => `https://open.spotify.com/search/${q}`,
   tidal: q => `https://listen.tidal.com/search?q=${q}`, apple_music: q => `https://music.apple.com/nl/search?term=${q}`,
 };
 const regionNames = (() => { try { return new Intl.DisplayNames(['nl'], { type: 'region' }); } catch { return null; } })();
@@ -231,7 +231,8 @@ function mainHtml() {
     ${t === 'nieuw' ? `<button class="iconbtn phone-only" data-act="menu" aria-label="Meer">${ic('dots')}</button>` : `<button class="iconbtn phone-only" data-act="settings" aria-label="Instellingen">${ic('gear')}</button>`}
   </header>`;
   const imp = (S.importing && S.importing.hidden ? `<button class="pill on" data-act="import">${ic('upload', 'xs')} Importeren ${Math.round(S.importing.done / Math.max(1, S.importing.total) * 100)}%</button>` : '')
-    + (S.mb && S.mb.hidden && S.mb.running ? `<button class="pill on" data-act="mb">${ic('search', 'xs')} Bijwerken ${Math.round(S.mb.done / Math.max(1, S.mb.total) * 100)}%</button>` : '');
+    + (S.mb && S.mb.hidden && S.mb.running ? `<button class="pill on" data-act="mb">${ic('search', 'xs')} Bijwerken ${Math.round(S.mb.done / Math.max(1, S.mb.total) * 100)}%</button>` : '')
+    + (S.cv && S.cv.hidden && S.cv.running ? `<button class="pill on" data-act="cv">${ic('image', 'xs')} Hoezen ${Math.round(S.cv.done / Math.max(1, S.cv.total) * 100)}%</button>` : '');
   const toolbar = `<div class="toolbar"><button class="pill" data-act="filter" aria-haspopup="dialog">${ic('filter', 'xs')} Filter${fc ? `<span class="badge">${fc}</span>` : ''}</button>${filterPills()}${imp}
     <span class="spacer"></span><button class="pill desk-only" data-act="view">${ic(S.view[t] === 'grid' ? 'grid' : 'list', 'xs')} Weergave</button>
     <button class="iconbtn phone-only round2" data-act="view" aria-label="Weergave en sortering">${ic('sort', 's')}</button></div>`;
@@ -281,7 +282,8 @@ const skelGrid = k => `<div class="grid">${Array.from({ length: k }, (_, i) => `
 
 function cover(a, size = 250, extra = '') {
   const src = a.cover_url ? (a.musicbrainz_id && a.cover_url.includes('coverartarchive') ? coverUrl(a.musicbrainz_id, size) : a.cover_url) : '';
-  return `<div class="cv" ${extra}>${src ? `<img loading="lazy" alt="" src="${esc(src)}" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}</div>`;
+  const alt = isOwnCover(src) && a.musicbrainz_id ? coverUrl(a.musicbrainz_id, size) : '';
+  return `<div class="cv" ${extra}>${src ? `<img loading="lazy" alt="" src="${esc(src)}" onload="this.classList.add('ok')" onerror="${alt ? `if(!this.dataset.f){this.dataset.f=1;this.src='${alt}'}else ` : ''}this.remove()">` : ''}</div>`;
 }
 function rowHtml(a, nieuw = false, extra = '') {
   const mg = mainById(primaryMain(a))?.name || '';
@@ -318,7 +320,7 @@ function bindMain() {
       else f[k].delete(['countries', 'labels', 'artists'].includes(k) ? v : +v);
       return rerenderMain();
     }
-    const act = { expand: () => { S._years.forEach(y => S.openYears.add(y)); saveYears(); rerenderMain(); document.querySelector('[data-act=collapse]')?.focus({ preventScroll: true }); }, collapse: () => { S.openYears.clear(); saveYears(); rerenderMain(); document.querySelector('[data-act=expand]')?.focus({ preventScroll: true }); }, retry: () => { S.lastSync = null; sync(true); }, add: () => openAdd(''), settings: openSettings, search: () => openSearch(''), menu: nieuwMenu, filter: () => openFilter(t), view: openView, closeList, import: showImport, mb: progressSheet,
+    const act = { expand: () => { S._years.forEach(y => S.openYears.add(y)); saveYears(); rerenderMain(); document.querySelector('[data-act=collapse]')?.focus({ preventScroll: true }); }, collapse: () => { S.openYears.clear(); saveYears(); rerenderMain(); document.querySelector('[data-act=expand]')?.focus({ preventScroll: true }); }, retry: () => { S.lastSync = null; sync(true); }, add: () => openAdd(''), settings: openSettings, search: () => openSearch(''), menu: nieuwMenu, filter: () => openFilter(t), view: openView, closeList, import: showImport, mb: progressSheet, cv: coverSheet,
       tip: () => { S.tipSeen = true; localStorage.setItem('dw-tip', '1'); rerenderMain(); },
       later: () => { localStorage.setItem('dw-later', String(Date.now() + 3 * 86400000)); rerenderMain(); } }[d.act];
     act?.();
@@ -402,6 +404,7 @@ function filterArtist(name) {
 function play(a) {
   if (!a) return;
   const pref = S.settings.preferred_service || 'qobuz';
+  if (pref === 'qobuz' && !a.qobuz_url) return openQobuzLink(a);
   const url = a[SERVICES[pref][1]] || SEARCH_URL[pref](encodeURIComponent(`${a.artist} ${a.title}`));
   window.open(url, '_blank', 'noopener');
 }
@@ -663,7 +666,7 @@ const serviceName = f => Object.values(SERVICES).find(([, k]) => k === f)?.[0] |
 // ───────────────────────── Bevestigen (compact) en bewerken (volledig)
 function openConfirm(draft, opts) { openEdit(draft, { ...opts, isNew: true }); }
 function openEdit(a, { isNew = false, manual = false, hit = null, fromAdd = false, onSaved } = {}) {
-  const form = { ...a };
+  const form = { ...a }; const openedCover = a.cover_url || null;
   const tags = (a.subgenres || []).map(subById).filter(Boolean).map(s => ({ ...s }));
   let tagsTouched = false, expanded = !isNew || manual, linksOpen = !isNew, mainsOpen = false, details = hit ? 'loading' : 'done';
   const pref = S.settings.preferred_service || 'qobuz';
@@ -822,9 +825,14 @@ function openEdit(a, { isNew = false, manual = false, hit = null, fromAdd = fals
         if (ex) { ids.push(ex.id); continue; }
         const s = await db.createSubgenre(isMarker(t) ? mainFor(t.name).name : genreName(t.name), t.mains); S.subgenres.push(s); ids.push(s.id);
       }
+      // Hoes niet aangeraakt: de actuele waarde bewaren (een kopie op de achtergrond kan hem intussen hebben vervangen)
+      const live = a.id ? find(a.id) : null;
+      if (live && (form.cover_url || null) === openedCover) form.cover_url = live.cover_url;
+      const before = live?.cover_url;
       const saved = await db.saveAlbum({ ...form, id: a.id }, [...new Set(ids)]);
+      if (isOwnCover(before) && before !== saved.cover_url) db.removeCovers([before]).catch(() => {});
       if (a.id) Object.assign(a, saved); else S.albums.unshift(saved);
-      writeCache(); closeTop(fromAdd ? 2 : 1); onSaved?.(); rerenderMain();
+      writeCache(); closeTop(fromAdd ? 2 : 1); onSaved?.(); rerenderMain(); queueCover(saved.id);
       toast(isNew ? `${saved.title} staat in ${saved.status === 'nieuw' ? 'Nieuw' : 'je collectie'}` : 'Opgeslagen');
     } catch (er) { fail('Opslaan mislukt: ' + errMsg(er)); btn.disabled = false; btn.textContent = 'Opnieuw proberen'; }
   }
@@ -851,7 +859,7 @@ function openSettings() {
     const old = S.mains.some(m => m.name === 'Elektronisch');
     $('#sb', el).innerHTML = `${old ? `<p class="warn">${ic('info', 'xs')} Draai 02_build5.sql in Supabase om genres en opslaan bij te werken.</p>` : ''}
       <div><p class="sec-title">Afspelen met</p><div class="card" role="radiogroup">${Object.entries(SERVICES).map(([k, [nm]]) => `<button class="item" data-svc="${k}" role="radio" aria-checked="${p === k}"><span class="grow">${nm}</span><span class="radio ${p === k ? 'on' : ''}"></span></button>`).join('')}</div>
-        <p class="note">De afspeelknop opent het album in deze dienst. Zonder opgeslagen link opent de zoekpagina.</p></div>
+        <p class="note">De afspeelknop opent het album in deze dienst. Zonder opgeslagen link vraagt Deadwax je bij Qobuz om de link; bij andere diensten opent de zoekpagina.</p></div>
       <div><p class="sec-title">Genres</p><div class="card"><button class="item" data-mains>${ic('tag', 's')}<span class="grow">Hoofdgenres</span><span class="val">${S.mains.length}</span>${ic('right', 's')}</button>
         <button class="item" data-genres>${ic('tag', 's')}<span class="grow">Subgenres en koppelingen</span><span class="val">${realSubs().length}</span>${ic('right', 's')}</button></div></div>
       <div><p class="sec-title">Nieuw</p><div class="card"><button class="item" data-rem role="switch" aria-checked="${!!S.settings.year_end_reminder}"><span class="grow">Herinnering jaarafsluiting in december<span class="sub">Een melding bovenaan Nieuw, in december en januari</span></span><span class="switch ${S.settings.year_end_reminder ? 'on' : ''}"></span></button></div></div>
@@ -860,13 +868,15 @@ function openSettings() {
         <button class="item" data-exp="csv">${ic('download', 's')}<span class="grow">Exporteren als CSV<span class="sub">Voor Excel of Numbers</span></span></button>
         <button class="item" data-imp>${ic('upload', 's')}<span class="grow">Importeren<span class="sub">JSON of CSV</span></span></button>
         <button class="item" data-mb>${ic('search', 's')}<span class="grow">Bijwerken via MusicBrainz<span class="sub">${[needsEnrich().length ? n(needsEnrich().length, 'album', 'albums') + ' niet gekoppeld' : '', reviewIds().length ? reviewIds().length + ' om na te lopen' : '', noneIds().length ? noneIds().length + ' niet gevonden' : '', diffCount() ? n(diffCount(), 'album wijkt', 'albums wijken') + ' af' : ''].filter(Boolean).join(' · ') || 'Alles gekoppeld en gelijk'}</span></span>${ic('right', 's')}</button>
-        <button class="item" data-qobuz>${ic('play', 's')}<span class="grow">Koppelen aan Qobuz<span class="sub">${n(S.albums.filter(a => !a.qobuz_url).length, 'album', 'albums')} zonder Qobuz-link</span></span>${ic('right', 's')}</button></div></div>
+        <button class="item" data-qobuz>${ic('play', 's')}<span class="grow">Koppelen aan Qobuz<span class="sub">${n(S.albums.filter(a => !a.qobuz_url).length, 'album', 'albums')} zonder Qobuz-link</span></span>${ic('right', 's')}</button>
+        <button class="item" data-covers>${ic('image', 's')}<span class="grow">Hoezen in eigen opslag<span class="sub">${coverStats().own} van ${coverStats().all} gekopieerd${S.coverBytes ? ' · ' + mbSize(S.coverBytes) : ''}</span></span>${ic('right', 's')}</button></div></div>
       <div><p class="sec-title">Over</p><div class="card"><button class="item" data-about>${ic('info', 's')}<span class="grow">Over Deadwax</span><span class="val">${VERSION}</span>${ic('right', 's')}</button>
         <button class="item" data-out>${ic('logout', 's')}<span class="grow">Uitloggen</span></button></div></div>`;
   };
-  draw(); settingsDraw = draw; onClosed(sEntry, () => { if (settingsDraw === draw) settingsDraw = null; });
+  draw(); settingsDraw = draw;
+  if (coverStats().own) db.coverBytes().then(b => { S.coverBytes = b; if (settingsDraw === draw) draw(); }).catch(() => {}); onClosed(sEntry, () => { if (settingsDraw === draw) settingsDraw = null; });
   el.addEventListener('click', async e => {
-    const t = e.target.closest('[data-svc],[data-genres],[data-mains],[data-rem],[data-exp],[data-imp],[data-mb],[data-qobuz],[data-about],[data-out]'); if (!t) return;
+    const t = e.target.closest('[data-svc],[data-genres],[data-mains],[data-rem],[data-exp],[data-imp],[data-mb],[data-qobuz],[data-covers],[data-about],[data-out]'); if (!t) return;
     const d = t.dataset;
     if (d.svc) { const prev = S.settings.preferred_service; S.settings.preferred_service = d.svc; draw(); try { await db.saveSettings({ preferred_service: d.svc }); writeCache(); } catch (er) { S.settings.preferred_service = prev; draw(); toast('Opslaan mislukt: ' + errMsg(er)); } }
     if ('rem' in d) { S.settings.year_end_reminder = !S.settings.year_end_reminder; draw(); try { await db.saveSettings({ year_end_reminder: S.settings.year_end_reminder }); writeCache(); } catch (er) { S.settings.year_end_reminder = !S.settings.year_end_reminder; draw(); toast('Opslaan mislukt: ' + errMsg(er)); } }
@@ -875,6 +885,7 @@ function openSettings() {
     if (d.exp) exportData(d.exp);
     if ('imp' in d) importData();
     if ('qobuz' in d) openQobuzLinks();
+    if ('covers' in d) { if (S.cv?.running) return coverSheet(); startCovers(); }
     if ('mb' in d) {
       if (S.mb?.running) return progressSheet();
       if (reviewIds().length || diffCount() || noneIds().length) return mbChoice();
@@ -1169,6 +1180,7 @@ async function applyMatch(id, hit, { name = false } = {}) {
   const now = find(id) || cur; Object.assign(now, ids ? saved : patch);
   const ds = diffsFor(now, det).filter(d => name || !isName(d.field));
   const all = readDiffs(); if (ds.length) all[id] = ds; else delete all[id]; writeDiffs(all);
+  if (patch.cover_url) queueCover(id);
   return det;
 }
 
@@ -1443,31 +1455,164 @@ function openCheck() {
 }
 
 // Koppelen aan Qobuz: zoeken in de Qobuz-speler, link plakken
-const isQobuz = u => /^https:\/\/([a-z]+\.)?qobuz\.com\/.*album/i.test(String(u || '').trim());
+// Elke Qobuz-albumlink (winkel, speler of deellink) → app-link open.qobuz.com/album/<nummer>
+const qobuzLink = u => { const m = String(u || '').match(/https?:\/\/(?:[a-z]+\.)?qobuz\.com\/(?:[a-z]{2}-[a-z]{2}\/)?album\/(?:[^/?#\s]+\/)?([a-z0-9]+)(?=[^a-z0-9_-]|$)/i); return m ? `https://open.qobuz.com/album/${m[1]}` : null; };
+const qobuzSearch = a => SEARCH_URL.qobuz(encodeURIComponent(`${a.artist} ${a.title}`));
+// Afspelen zonder Qobuz-link: zoeken, link plakken, daarna afspelen in de app
+function openQobuzLink(a) {
+  sheet(`<div class="qlink"><h3 style="margin:0" id="qlt">Nog niet gekoppeld aan Qobuz</h3><p class="mute" style="margin:0">${esc(a.title)} · ${esc(a.artist)}</p>
+    <div id="qlb"><button class="btn red wide" data-qsearch>${ic('search', 's')} Zoek in Qobuz</button>
+    <input class="input" data-qpaste placeholder="Plak hier de link van het album" autocomplete="off" inputmode="url" aria-label="Qobuz-link voor ${esc(a.title)}">
+    <p class="note" style="margin:0">Zoek het album op, kopieer de link uit de adresbalk (of in de Qobuz-app via Delen › Link kopiëren) en plak hem hier. Daarna speelt de afspeelknop het album direct af in de Qobuz-app.</p></div></div>`, el => {
+    el.addEventListener('click', e => {
+      if (e.target.closest('[data-qsearch]')) window.open(qobuzSearch(a), '_blank', 'noopener');
+      if (e.target.closest('[data-qplay]')) { window.open(a.qobuz_url, '_blank', 'noopener'); closeTop(); }
+    });
+    let last = '';
+    const save = async inp => {
+      const v = inp.value.trim(); if (!v || v === last) return; last = v;
+      const url = qobuzLink(v); if (!url) return toast('Dat is geen Qobuz-albumlink');
+      try { await db.updateAlbum(a.id, { qobuz_url: url }); (find(a.id) || a).qobuz_url = url; a.qobuz_url = url; writeCache(); rerenderMain(); refreshSettings();
+        $('#qlt', el).textContent = 'Gekoppeld aan Qobuz';
+        $('#qlb', el).innerHTML = `<p class="note" style="margin:0">Voortaan speelt de afspeelknop dit album direct af in de Qobuz-app.</p><button class="btn red wide" data-qplay>${ic('play', 's')} Afspelen in Qobuz</button>`;
+        $('[data-qplay]', el).focus(); }
+      catch (er) { last = ''; toast('Opslaan mislukt: ' + errMsg(er)); }
+    };
+    el.addEventListener('paste', e => { const inp = e.target.closest('[data-qpaste]'); if (inp) setTimeout(() => save(inp), 0); });
+    el.addEventListener('change', e => { const inp = e.target.closest('[data-qpaste]'); if (inp) save(inp); });
+  });
+}
 function openQobuzLinks() {
   const ids = S.albums.filter(a => !a.qobuz_url).sort(byArtist).map(a => a.id);
   if (!ids.length) return toast('Alle albums zijn gekoppeld aan Qobuz');
   const entry = screen(`<header class="head">${back()}<h1>Koppelen aan Qobuz</h1></header><div class="body" id="qbb">
     <div class="counter" id="qbc" aria-live="polite"></div>
-    <p class="note" style="margin:0">Tik op “Zoek in Qobuz”, kopieer de link van het album (Delen › Link kopiëren) en plak hem hier.</p>
+    <p class="note" style="margin:0">Tik op “Zoek in Qobuz”, open het album en kopieer de link uit de adresbalk (of in de Qobuz-app via Delen › Link kopiëren). Plak hem hier.</p>
     ${ids.map(id => { const a = find(id); return `<div class="card qbcard"><div class="ckhead">${cover(a, 250)}<div class="grow"><b>${esc(a.title)}</b><span class="sub">${esc(a.artist)}${a.year ? ' · ' + a.year : ''}</span></div><button class="btn small" data-qs="${id}">Zoek in Qobuz</button></div>
       <div class="qbin"><input class="input" data-ql="${id}" placeholder="Plak hier de Qobuz-link" autocomplete="off" inputmode="url" aria-label="Qobuz-link voor ${esc(a.title)}"><span class="ok hidden">${ic('check', 's')}</span></div></div>`; }).join('')}</div>`, { label: 'Koppelen aan Qobuz' });
   const el = entry.el; onClosed(entry, refreshSettings);
   const counter = () => { const linked = S.albums.filter(a => a.qobuz_url).length;
     $('#qbc', el).innerHTML = `<span>${linked} van ${S.albums.length} gekoppeld</span><span class="progress small"><span style="width:${Math.round(linked / Math.max(1, S.albums.length) * 100)}%"></span></span>`; };
-  el.addEventListener('click', e => { const b = e.target.closest('[data-qs]'); if (!b) return; const a = find(b.dataset.qs); if (a) window.open(SEARCH_URL.qobuz(encodeURIComponent(`${a.artist} ${a.title}`)), '_blank', 'noopener'); });
+  el.addEventListener('click', e => { const b = e.target.closest('[data-qs]'); if (!b) return; const a = find(b.dataset.qs); if (a) window.open(qobuzSearch(a), '_blank', 'noopener'); });
   const save = async inp => {
-    const a = find(inp.dataset.ql); if (!a) return;
+    const a = find(inp.dataset.ql); if (!a || inp.dataset.busy) return;
     const v = inp.value.trim(); if (!v) return;
-    const url = (v.match(/https:\/\/\S+/) || [v])[0];
-    if (url === a.qobuz_url) return;
-    if (!isQobuz(url)) { if (inp.dataset.bad !== url) toast('Dat is geen Qobuz-albumlink'); inp.dataset.bad = url; return; }
-    try { await db.updateAlbum(a.id, { qobuz_url: url }); (find(a.id) || a).qobuz_url = url; inp.value = url; inp.nextElementSibling.classList.remove('hidden'); counter(); writeCache(); toast(`${a.title} gekoppeld aan Qobuz`); }
+    const url = qobuzLink(v);
+    if (url && url === a.qobuz_url) return;
+    if (!url) { if (inp.dataset.bad !== v) toast('Dat is geen Qobuz-albumlink'); inp.dataset.bad = v; return; }
+    inp.dataset.busy = 1;
+    try { await db.updateAlbum(a.id, { qobuz_url: url }); (find(a.id) || a).qobuz_url = url; inp.value = url; inp.nextElementSibling.classList.remove('hidden'); counter(); writeCache(); toast(`${a.title} gekoppeld aan Qobuz`);
+      const all = [...el.querySelectorAll('[data-ql]')]; const next = all.slice(all.indexOf(inp) + 1).find(x => !x.value.trim());
+      if (next) { next.closest('.qbcard').scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => next.focus({ preventScroll: true }), 300); } }
     catch (er) { toast('Opslaan mislukt: ' + errMsg(er)); }
+    finally { delete inp.dataset.busy; }
   };
   el.addEventListener('paste', e => { const inp = e.target.closest('[data-ql]'); if (inp) setTimeout(() => save(inp), 0); });
   el.addEventListener('change', e => { const inp = e.target.closest('[data-ql]'); if (inp) save(inp); });
   counter();
+}
+
+// ───────────────────────── Hoezen in eigen opslag
+const isOwnCover = u => !!u && u.includes(COVER_PATH);
+const coverSrc = a => a.musicbrainz_id && a.cover_url?.includes('coverartarchive') ? coverUrl(a.musicbrainz_id, 500) : a.cover_url;
+const BLOCK_KEY = LS_PFX + 'dw-cover-blocked';
+const coverStats = () => { const w = S.albums.filter(a => a.cover_url); return { all: w.length, own: w.filter(a => isOwnCover(a.cover_url)).length }; };
+const mbSize = b => b >= 1048576 ? `${(b / 1048576).toFixed(b >= 10485760 ? 0 : 1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+// Kopieert één hoes naar je eigen opslag. 'ok' | 'none' (Cover Art Archive heeft geen hoes) | 'skip'.
+// Gooit een fout; .cors alleen als het Cover Art Archive kopiëren weigert.
+const COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
+async function copyCover(id) {
+  const a = find(id); if (!a?.cover_url || isOwnCover(a.cover_url)) return 'skip';
+  const from = a.cover_url, src = coverSrc(a), caa = src.includes('coverartarchive');
+  const noCover = async () => { const c = find(id); if (c && c.cover_url === from) { await db.updateAlbum(id, { cover_url: null }); c.cover_url = null; } return 'none'; };
+  let r;
+  try { r = await fetch(src, { mode: 'cors', credentials: 'omit' }); }
+  catch { const er = new Error(navigator.onLine === false ? 'Geen verbinding' : 'De bron staat kopiëren niet toe'); er.cors = caa && navigator.onLine !== false; throw er; }
+  if (r.status === 404 && caa) return noCover();
+  if (!r.ok) throw new Error('Hoes ophalen mislukt (' + r.status + ')');
+  const blob = await r.blob(); const type = (blob.type || '').split(';')[0];
+  if (blob.size < 500) { if (caa) return noCover(); throw new Error('Hoes is leeg'); }
+  if (!COVER_TYPES.includes(type)) throw new Error('Onbekend soort afbeelding');
+  const url = await db.uploadCover(id, blob, type);
+  const cur = find(id);
+  // Intussen een andere hoes gekozen, of het album bestaat niet meer: deze kopie weggooien
+  if (!cur || cur.cover_url !== from) { db.removeCovers([url]).catch(() => {}); if (cur?.cover_url) queueCover(id); return 'skip'; }
+  try { await db.updateAlbum(id, { cover_url: url }); } catch (e) { db.removeCovers([url]).catch(() => {}); throw e; }
+  cur.cover_url = url;
+  return 'ok';
+}
+// Nieuwe of vernieuwde hoezen gaan vanzelf, één voor één op de achtergrond
+const coverQueue = []; let coverBusy = false;
+function queueCover(id) {
+  if (localStorage.getItem(BLOCK_KEY) || coverQueue.includes(id)) return;
+  coverQueue.push(id); if (!coverBusy) drainCovers();
+}
+async function drainCovers() {
+  coverBusy = true;
+  while (coverQueue.length) {
+    const id = coverQueue.shift();
+    if (S.cv?.running) continue;
+    if (localStorage.getItem(BLOCK_KEY)) { coverQueue.length = 0; break; }
+    // Op de achtergrond nooit zelf blokkeren: een mislukte hoes probeert de volgende ronde gewoon opnieuw
+    try { if (await copyCover(id) !== 'skip') { writeCache(); rerenderMain(); refreshSettings(); } } catch {}
+  }
+  coverBusy = false;
+}
+function coverSheet() {
+  const C = S.cv; if (!C) return;
+  C.hidden = false; rerenderMain();
+  sheet(`<div class="pbody" id="pb-cv" aria-live="polite"></div>`, (el, entry) => {
+    entry.onRemove = () => { if (S.cv?.running) S.cv.hidden = true; else S.cv = null; rerenderMain(); };
+    el.addEventListener('click', e => {
+      if (e.target.closest('[data-bg]')) closeTop();
+      const st = e.target.closest('[data-stop]'); if (st) { C.running = false; C.stopped = true; st.disabled = true; st.textContent = 'Stoppen…'; }
+    });
+  }, { cls: 'import' });
+  drawCovers();
+}
+function drawCovers() {
+  const C = S.cv; if (!C) return;
+  const pct = Math.round(C.done / Math.max(1, C.total) * 100);
+  if (C.hidden) { const pl = document.querySelector('[data-act=cv]'); if (pl) pl.lastChild.textContent = ` Hoezen ${pct}%`; return; }
+  const box = document.getElementById('pb-cv'); if (!box) return;
+  if (C.finished) {
+    box.innerHTML = `<div class="impdone"><div class="spin still"></div><h3>${C.blocked ? 'Kopiëren lukt niet' : C.stopped ? 'Kopiëren gestopt' : 'Hoezen gekopieerd'}</h3>
+      <p class="mute">${C.blocked ? 'Het Cover Art Archive staat niet toe dat de app hoezen zelf ophaalt. Je hoezen blijven gewoon werken zoals nu.' : C.bytes != null ? `Je hoezen staan nu in je eigen opslag: ${mbSize(C.bytes)} van de 1 GB.` : 'Je hoezen staan in je eigen opslag.'}</p></div>
+      ${C.blocked ? '' : `<div class="stats"><div><b>${C.ok}</b><span>gekopieerd</span></div><div><b>${C.none}</b><span>geen hoes</span></div><div><b>${C.failed}</b><span>niet gelukt</span></div></div>`}
+      ${C.failed && !C.blocked ? '<p class="note" style="margin:0">Niet gelukte hoezen houden hun oude link en worden de volgende keer opnieuw geprobeerd.</p>' : ''}
+      ${C.none ? `<p class="note" style="margin:0">${n(C.none, 'album heeft', 'albums hebben')} geen hoes in het Cover Art Archive. Die vind je met het filter “Zonder hoes”.</p>` : ''}
+      <button class="btn red wide" data-bg>Klaar</button>`;
+    return;
+  }
+  box.innerHTML = `<div class="imphead"><div class="spin"></div><div><h3>Hoezen kopiëren</h3><p class="mute">${Math.min(C.done + 1, C.total)} van ${C.total} · ${esc(C.current)}</p></div></div>
+    <div class="progress"><span style="width:${pct}%"></span></div>
+    <div class="pnums"><span>${C.ok} gekopieerd${C.failed ? ` · ${C.failed} niet gelukt` : ''}</span><span>±${Math.max(1, Math.ceil((C.total - C.done) * 1.5 / 60))} min</span></div>
+    <p class="note" style="margin:0">Elke hoes wordt één keer opgeslagen in je eigen Supabase. Houd de app open; stoppen en later verdergaan kan.</p>
+    <div class="two"><button class="btn" data-stop ${C.running ? '' : 'disabled'}>${C.running ? 'Stoppen' : 'Stoppen…'}</button><button class="btn" data-bg>Op de achtergrond</button></div>`;
+}
+async function startCovers() {
+  const ids = S.albums.filter(a => a.cover_url && !isOwnCover(a.cover_url)).map(a => a.id);
+  if (!ids.length) return toast('Alle hoezen staan al in je eigen opslag');
+  if (!await confirmDialog('Hoezen kopiëren?', `${n(ids.length, 'hoes wordt', 'hoezen worden')} opgehaald en opgeslagen in je eigen Supabase. Duurt ongeveer ${Math.max(1, Math.ceil(ids.length * 1.5 / 60))} ${ids.length * 1.5 > 90 ? 'minuten' : 'minuut'}; houd de app open.`, 'Kopiëren', false)) return;
+  localStorage.removeItem(BLOCK_KEY);
+  const C = S.cv = { total: ids.length, done: 0, ok: 0, none: 0, failed: 0, corsFails: 0, running: true, hidden: false, finished: false, current: '', bytes: null };
+  coverSheet();
+  for (const id of ids) {
+    if (!C.running) break;
+    const a = find(id); if (!a) { C.done++; continue; }
+    C.current = `${a.artist} – ${a.title}`; drawCovers();
+    try { const r = await copyCover(id); if (r === 'ok') C.ok++; else if (r === 'none') C.none++; C.corsFails = 0; }
+    catch (e) {
+      C.failed++;
+      if (e.cors) { if (!C.ok && ++C.corsFails >= 3) { C.blocked = true; localStorage.setItem(BLOCK_KEY, '1'); break; } } else C.corsFails = 0;
+      if (/verbinding/i.test(e.message)) { C.stopped = true; break; }
+    }
+    C.done++; drawCovers();
+  }
+  C.running = false; writeCache(); rerenderMain();
+  try { C.bytes = await db.coverBytes(); S.coverBytes = C.bytes; } catch {}
+  C.finished = true; refreshSettings(); drawCovers();
+  if (C.hidden) toast(C.blocked ? 'Hoezen kopiëren lukt niet' : `${n(C.ok, 'hoes', 'hoezen')} gekopieerd`, 'Bekijken', coverSheet, 8000);
 }
 
 // ───────────────────────── Nieuwe versie van de app
@@ -1476,7 +1621,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (reloaded) return; reloaded = true;
-    if (!overlayCount() && !S.importing && !S.mb?.running) location.reload(); else toast('Nieuwe versie klaar', 'Vernieuwen', () => location.reload(), 15000);
+    if (!overlayCount() && !S.importing && !S.mb?.running && !S.cv?.running) location.reload(); else toast('Nieuwe versie klaar', 'Vernieuwen', () => location.reload(), 15000);
   });
 }
 boot();

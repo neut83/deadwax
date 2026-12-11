@@ -23,6 +23,7 @@ export async function makeDb() {
   return supaDb(createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: fetchT } }));
 }
 
+export const COVER_PATH = '/storage/v1/object/public/covers/';
 function check({ data, error }) { if (error) throw new Error(error.message); return data; }
 const missingRpc = e => /could not find the function|PGRST202|does not exist/i.test(e.message);
 
@@ -79,7 +80,35 @@ function supaDb(sb) {
       return items.length;
     },
     async updateAlbum(id, patch) { return check(await sb.from('albums').update(pickAlbumFields(patch)).eq('id', id).select().single()); },
-    async deleteAlbums(ids) { for (let i = 0; i < ids.length; i += 200) check(await sb.from('albums').delete().in('id', ids.slice(i, i + 200))); },
+    async deleteAlbums(ids) {
+      for (let i = 0; i < ids.length; i += 200) {
+        const gone = check(await sb.from('albums').delete().in('id', ids.slice(i, i + 200)).select('cover_url'));
+        db.removeCovers(gone.map(r => r.cover_url)).catch(() => {}); // hoezen in eigen opslag mee opruimen
+      }
+    },
+
+    // Hoezen in eigen opslag (Supabase Storage, map 'covers/<gebruiker>/')
+    async uploadCover(albumId, blob, type) {
+      const uid = (await db.session())?.user?.id; if (!uid) throw new Error('Niet ingelogd');
+      const ext = /png/.test(type) ? 'png' : /webp/.test(type) ? 'webp' : 'jpg';
+      const path = `${uid}/${albumId}-${Date.now().toString(36)}.${ext}`;
+      check(await sb.storage.from('covers').upload(path, blob, { contentType: type, cacheControl: '31536000', upsert: false }));
+      return sb.storage.from('covers').getPublicUrl(path).data.publicUrl;
+    },
+    async removeCovers(urls) {
+      const paths = (urls || []).filter(u => u && u.includes(COVER_PATH)).map(u => decodeURIComponent(u.split(COVER_PATH)[1].split('?')[0]));
+      if (paths.length) check(await sb.storage.from('covers').remove(paths));
+    },
+    async coverBytes() {
+      const uid = (await db.session())?.user?.id; if (!uid) return 0;
+      let total = 0;
+      for (let off = 0; ; off += 1000) {
+        const page = check(await sb.storage.from('covers').list(uid, { limit: 1000, offset: off }));
+        for (const f of page) total += f.metadata?.size || 0;
+        if (page.length < 1000) break;
+      }
+      return total;
+    },
 
     async createSubgenre(name, mains) {
       const s = check(await sb.from('subgenres').insert({ name }).select().single());
@@ -120,20 +149,23 @@ function demoDb() {
   }));
   let settings = { preferred_service: 'qobuz', year_end_reminder: true };
   const wait = (ms = 200) => new Promise(r => setTimeout(r, ms));
-  let n = 100;
+  let n = 100, bytes = 0;
   const db = {
     demo: true,
     async session() { return { user: { email: 'demo@deadwax' } }; },
     onAuth() {}, async signIn() {}, async signOut() { location.search = ''; }, async refresh() { return true; },
     async loadAll() { await wait(600); return structuredClone({ mains, subgenres, albums, settings }); },
     async saveAlbum(album, ids) {
-      await wait(); const row = { ...pickAlbumFields(album), subgenres: [...ids] };
+      await wait(); const row = { ...pickAlbumFields(album), subgenres: [...ids] }; if (String(album.cover_url).startsWith('blob:')) row.cover_url = album.cover_url;
       if (album.id) { const a = albums.find(x => x.id === album.id); Object.assign(a, row); return structuredClone(a); }
       const a = { id: 'demo-' + (n++), added_at: album.added_at || new Date().toISOString(), ...row }; albums.unshift(a); return structuredClone(a);
     },
     async importAlbums(items) { for (const i of items) await db.saveAlbum(i, i.subgenre_ids); return items.length; },
-    async updateAlbum(id, patch) { await wait(80); const a = albums.find(x => x.id === id); Object.assign(a, pickAlbumFields(patch)); return structuredClone(a); },
+    async updateAlbum(id, patch) { await wait(80); const a = albums.find(x => x.id === id); Object.assign(a, pickAlbumFields(patch)); if (String(patch.cover_url).startsWith('blob:')) a.cover_url = patch.cover_url; return structuredClone(a); },
     async deleteAlbums(ids) { await wait(); albums = albums.filter(a => !ids.includes(a.id)); },
+    async uploadCover(id, blob) { await wait(100); bytes += blob.size; return URL.createObjectURL(blob) + '#' + COVER_PATH; },
+    async removeCovers() {},
+    async coverBytes() { return bytes; },
     async createSubgenre(name, m) { await wait(60); if (subgenres.some(s => s.name.toLowerCase() === name.toLowerCase())) throw new Error('duplicate key value violates unique constraint'); const s = { id: sid++, name, mains: [...m] }; subgenres.push(s); return structuredClone(s); },
     async updateSubgenre(id, name, m) { const s = subgenres.find(x => x.id === id); s.name = name; s.mains = [...m]; },
     async mergeSubgenres(from, into) { for (const a of albums) { if (a.subgenres.includes(from)) a.subgenres = [...new Set(a.subgenres.map(x => x === from ? into : x))]; } subgenres.splice(subgenres.findIndex(s => s.id === from), 1); },

@@ -387,3 +387,6 @@ ul.cl { margin: 0; padding-left: 18px; display: flex; flex-direction: column; ga
 .qbin .ok { color: var(--accent); }
 
 .result[aria-disabled=true] { opacity: .5; pointer-events: none; }
+
+.qlink, #qlb { display: flex; flex-direction: column; gap: 20px; }
+.qlink #qlb { gap: 10px; }
