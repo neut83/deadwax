@@ -1,0 +1,114 @@
+// Deadwax · gegevenslaag. Praat met Supabase, of met een demo-opslag in het geheugen (?demo).
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+const ALBUM_FIELDS = ['artist', 'title', 'year', 'label', 'country', 'is_compilation', 'status', 'is_favorite',
+  'cover_url', 'musicbrainz_id', 'spotify_url', 'qobuz_url', 'tidal_url', 'apple_music_url'];
+
+export function pickAlbumFields(a) {
+  const o = {};
+  for (const k of ALBUM_FIELDS) if (k in a) o[k] = a[k] === '' ? null : a[k];
+  if (o.country) o.country = String(o.country).toUpperCase().slice(0, 2);
+  if (o.year != null) o.year = Number(o.year) || null;
+  return o;
+}
+
+export async function makeDb() {
+  if (new URLSearchParams(location.search).has('demo')) return demoDb();
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  return supaDb(createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } }));
+}
+
+function check({ data, error }) { if (error) throw new Error(error.message); return data; }
+
+function supaDb(sb) {
+  return {
+    demo: false,
+    async session() { return check(await sb.auth.getSession()).session; },
+    onAuth(cb) { sb.auth.onAuthStateChange((_e, s) => cb(s)); },
+    async signIn(email, password) { return check(await sb.auth.signInWithPassword({ email, password })); },
+    async signOut() { await sb.auth.signOut(); },
+
+    async loadAll() {
+      const mains = check(await sb.from('main_genres').select('*').order('sort'));
+      const subsRaw = check(await sb.from('subgenres').select('id,name,subgenre_main_genres(main_genre_id)').order('name'));
+      const subgenres = subsRaw.map(s => ({ id: s.id, name: s.name, mains: s.subgenre_main_genres.map(x => x.main_genre_id) }));
+      const albums = [];
+      for (let from = 0; ; from += 1000) {
+        const page = check(await sb.from('albums').select('*, album_subgenres(subgenre_id)').order('added_at', { ascending: false }).range(from, from + 999));
+        for (const a of page) { a.subgenres = a.album_subgenres.map(x => x.subgenre_id); delete a.album_subgenres; albums.push(a); }
+        if (page.length < 1000) break;
+      }
+      let settings = check(await sb.from('settings').select('*').maybeSingle());
+      if (!settings) settings = check(await sb.from('settings').insert({}).select().single());
+      return { mains, subgenres, albums, settings };
+    },
+
+    async saveAlbum(album, subgenreIds) {
+      const row = pickAlbumFields(album);
+      let saved;
+      if (album.id) saved = check(await sb.from('albums').update(row).eq('id', album.id).select().single());
+      else saved = check(await sb.from('albums').insert(row).select().single());
+      check(await sb.from('album_subgenres').delete().eq('album_id', saved.id));
+      if (subgenreIds.length) check(await sb.from('album_subgenres').insert(subgenreIds.map(id => ({ album_id: saved.id, subgenre_id: id }))));
+      saved.subgenres = [...subgenreIds];
+      return saved;
+    },
+    async updateAlbum(id, patch) { return check(await sb.from('albums').update(pickAlbumFields(patch)).eq('id', id).select().single()); },
+    async deleteAlbums(ids) { for (let i = 0; i < ids.length; i += 200) check(await sb.from('albums').delete().in('id', ids.slice(i, i + 200))); },
+
+    async createSubgenre(name, mains) {
+      const s = check(await sb.from('subgenres').insert({ name }).select().single());
+      if (mains.length) check(await sb.from('subgenre_main_genres').insert(mains.map(m => ({ subgenre_id: s.id, main_genre_id: m }))));
+      return { id: s.id, name: s.name, mains: [...mains] };
+    },
+    async updateSubgenre(id, name, mains) {
+      check(await sb.from('subgenres').update({ name }).eq('id', id));
+      check(await sb.from('subgenre_main_genres').delete().eq('subgenre_id', id));
+      if (mains.length) check(await sb.from('subgenre_main_genres').insert(mains.map(m => ({ subgenre_id: id, main_genre_id: m }))));
+    },
+    async deleteSubgenre(id) { check(await sb.from('subgenres').delete().eq('id', id)); },
+    async saveSettings(patch) { return check(await sb.from('settings').update(patch).eq('user_id', (await this.session()).user.id).select().single()); },
+  };
+}
+
+// ───────────────── Demo: zelfde interface, alles in het geheugen
+function demoDb() {
+  const mains = ['Pop', 'Rock', 'Metal', 'Punk', 'Hiphop', 'R&B', 'Elektronisch', 'Jazz', 'Blues', 'Country', 'Folk', 'Reggae', 'Wereldmuziek', 'Klassiek', 'Soundtrack']
+    .map((name, i) => ({ id: i + 1, name, sort: i + 1 }));
+  let sid = 1;
+  const subgenres = [['progressive metal', [3]], ['groove metal', [3]], ['hardcore', [3]], ['indie rock', [2]], ['post-punk', [4, 2]],
+    ['ambient', [7]], ['soul', [6]], ['americana', [10, 11]], ['spiritual jazz', [8]], ['stoner rock', [2, 3]]]
+    .map(([name, m]) => ({ id: sid++, name, mains: m }));
+  const names = [['Cinder Crown', 'Vessel of Ash'], ['Late Bloom', 'Nadia Ross'], ['Old Roads', 'Kestrel Field'], ['Static Bloom', 'Teeth of June'],
+    ['Low Light', 'Marrow'], ['Nightglass', 'Aurum Drift'], ['Saltwater Hymns', 'Hollow Tide'], ['Weight of Salt', 'Grey Harbour'],
+    ['Pale Engines', 'North Atlas'], ['Glass Orchard', 'Mira Vale'], ['Iron Psalms', 'Black Meridian'], ['Soft Machinery', 'Lumen'],
+    ['Copper Sky', 'The Wayfarers'], ['Undertow', 'Sable'], ['Ember Season', 'Vessel of Ash'], ['Night Swimmers', 'Coral'],
+    ['Quiet Engines', 'Arlo Kade'], ['Hearth', 'Juniper Lane']];
+  const countries = ['NL', 'FR', 'US', 'GB', 'SE', 'BE', 'DE', 'NO', 'CA', 'AU'];
+  const albums = names.map(([title, artist], i) => ({
+    id: 'demo-' + i, artist, title, year: 2026 - (i % 6), label: ['Roadrunner', 'Sub Pop', 'Relapse', 'Warp', 'Nonesuch', '4AD'][i % 6],
+    country: countries[i % countries.length], is_compilation: false, status: i < 6 ? 'nieuw' : 'collectie', is_favorite: i % 4 === 1,
+    cover_url: null, musicbrainz_id: null, spotify_url: null, qobuz_url: 'https://open.qobuz.com/album/demo', tidal_url: null, apple_music_url: null,
+    added_at: new Date(Date.now() - i * 86400000 * 3).toISOString(), subgenres: [(i % 10) + 1, ((i + 3) % 10) + 1],
+  }));
+  let settings = { preferred_service: 'qobuz', year_end_reminder: true };
+  const wait = (ms = 250) => new Promise(r => setTimeout(r, ms));
+  let n = 100;
+  return {
+    demo: true,
+    async session() { return { user: { email: 'demo@deadwax' } }; },
+    onAuth() {}, async signIn() {}, async signOut() { location.search = ''; },
+    async loadAll() { await wait(700); return structuredClone({ mains, subgenres, albums, settings }); },
+    async saveAlbum(album, ids) {
+      await wait(); const row = { ...pickAlbumFields(album), subgenres: [...ids] };
+      if (album.id) { const a = albums.find(x => x.id === album.id); Object.assign(a, row); return structuredClone(a); }
+      const a = { id: 'demo-' + (n++), added_at: new Date().toISOString(), ...row }; albums.unshift(a); return structuredClone(a);
+    },
+    async updateAlbum(id, patch) { await wait(100); const a = albums.find(x => x.id === id); Object.assign(a, pickAlbumFields(patch)); return structuredClone(a); },
+    async deleteAlbums(ids) { await wait(); for (const id of ids) albums.splice(albums.findIndex(a => a.id === id), 1); },
+    async createSubgenre(name, m) { await wait(100); const s = { id: sid++, name, mains: [...m] }; subgenres.push(s); return structuredClone(s); },
+    async updateSubgenre(id, name, m) { const s = subgenres.find(x => x.id === id); s.name = name; s.mains = [...m]; },
+    async deleteSubgenre(id) { subgenres.splice(subgenres.findIndex(s => s.id === id), 1); for (const a of albums) a.subgenres = a.subgenres.filter(x => x !== id); },
+    async saveSettings(p) { settings = { ...settings, ...p }; return structuredClone(settings); },
+  };
+}

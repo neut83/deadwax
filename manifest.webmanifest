@@ -1,0 +1,22 @@
+{
+  "name": "Deadwax",
+  "short_name": "Deadwax",
+  "description": "Persoonlijk albumarchief. Heavy rotation only.",
+  "lang": "nl",
+  "start_url": "./#/nieuw",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#09090A",
+  "theme_color": "#0F0F11",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": { "title": "title", "text": "text", "url": "url" }
+  }
+}
