@@ -227,7 +227,8 @@ function mainHtml() {
     <button class="iconbtn phone-only" data-act="search" aria-label="Zoeken">${ic('search')}</button>
     ${t === 'nieuw' ? `<button class="iconbtn phone-only" data-act="menu" aria-label="Meer">${ic('dots')}</button>` : `<button class="iconbtn phone-only" data-act="settings" aria-label="Instellingen">${ic('gear')}</button>`}
   </header>`;
-  const imp = S.importing && S.importing.hidden ? `<button class="pill on" data-act="import">${ic('upload', 'xs')} Importeren ${Math.round(S.importing.done / Math.max(1, S.importing.total) * 100)}%</button>` : '';
+  const imp = (S.importing && S.importing.hidden ? `<button class="pill on" data-act="import">${ic('upload', 'xs')} Importeren ${Math.round(S.importing.done / Math.max(1, S.importing.total) * 100)}%</button>` : '')
+    + (S.enrich && S.enrich.hidden ? `<button class="pill on" data-act="enrich">${ic('search', 'xs')} Aanvullen ${Math.round(S.enrich.done / Math.max(1, S.enrich.total) * 100)}%</button>` : '');
   const toolbar = `<div class="toolbar"><button class="pill" data-act="filter" aria-haspopup="dialog">${ic('filter', 'xs')} Filter${fc ? `<span class="badge">${fc}</span>` : ''}</button>${filterPills()}${imp}
     <span class="spacer"></span><button class="pill desk-only" data-act="view">${ic(S.view[t] === 'grid' ? 'grid' : 'list', 'xs')} Weergave</button>
     <button class="iconbtn phone-only round2" data-act="view" aria-label="Weergave en sortering">${ic('sort', 's')}</button></div>`;
@@ -308,7 +309,7 @@ function bindMain() {
       else f[k].delete(['countries', 'labels', 'artists'].includes(k) ? v : +v);
       return rerenderMain();
     }
-    const act = { retry: () => { S.lastSync = null; sync(true); }, add: () => openAdd(''), settings: openSettings, search: () => openSearch(''), menu: nieuwMenu, filter: () => openFilter(t), view: openView, closeList, import: showImport,
+    const act = { retry: () => { S.lastSync = null; sync(true); }, add: () => openAdd(''), settings: openSettings, search: () => openSearch(''), menu: nieuwMenu, filter: () => openFilter(t), view: openView, closeList, import: showImport, enrich: showEnrich,
       tip: () => { S.tipSeen = true; localStorage.setItem('dw-tip', '1'); rerenderMain(); },
       later: () => { localStorage.setItem('dw-later', String(Date.now() + 3 * 86400000)); rerenderMain(); } }[d.act];
     act?.();
@@ -835,13 +836,14 @@ function openSettings() {
       <div><p class="sec-title">Je gegevens</p><div class="card">
         <button class="item" data-exp="json">${ic('download', 's')}<span class="grow">Alles exporteren<span class="sub">JSON, om terug te zetten</span></span></button>
         <button class="item" data-exp="csv">${ic('download', 's')}<span class="grow">Exporteren als CSV<span class="sub">Voor Excel of Numbers</span></span></button>
-        <button class="item" data-imp>${ic('upload', 's')}<span class="grow">Importeren<span class="sub">JSON of CSV</span></span></button></div></div>
+        <button class="item" data-imp>${ic('upload', 's')}<span class="grow">Importeren<span class="sub">JSON of CSV</span></span></button>
+        <button class="item" data-enrich>${ic('search', 's')}<span class="grow">Aanvullen via MusicBrainz<span class="sub">${n(needsEnrich().length, 'album', 'albums')} zonder gegevens${reviewIds().length ? ` · ${reviewIds().length} nalopen` : ''}</span></span>${ic('right', 's')}</button></div></div>
       <div><p class="sec-title">Over</p><div class="card"><button class="item" data-about>${ic('info', 's')}<span class="grow">Over Deadwax</span><span class="val">${VERSION}</span>${ic('right', 's')}</button>
         <button class="item" data-out>${ic('logout', 's')}<span class="grow">Uitloggen</span></button></div></div>`;
   };
   draw();
   el.addEventListener('click', async e => {
-    const t = e.target.closest('[data-svc],[data-genres],[data-mains],[data-rem],[data-exp],[data-imp],[data-about],[data-out]'); if (!t) return;
+    const t = e.target.closest('[data-svc],[data-genres],[data-mains],[data-rem],[data-exp],[data-imp],[data-enrich],[data-about],[data-out]'); if (!t) return;
     const d = t.dataset;
     if (d.svc) { const prev = S.settings.preferred_service; S.settings.preferred_service = d.svc; draw(); try { await db.saveSettings({ preferred_service: d.svc }); writeCache(); } catch (er) { S.settings.preferred_service = prev; draw(); toast('Opslaan mislukt: ' + errMsg(er)); } }
     if ('rem' in d) { S.settings.year_end_reminder = !S.settings.year_end_reminder; draw(); try { await db.saveSettings({ year_end_reminder: S.settings.year_end_reminder }); writeCache(); } catch (er) { S.settings.year_end_reminder = !S.settings.year_end_reminder; draw(); toast('Opslaan mislukt: ' + errMsg(er)); } }
@@ -849,6 +851,9 @@ function openSettings() {
     if ('mains' in d) openMains();
     if (d.exp) exportData(d.exp);
     if ('imp' in d) importData();
+    if ('enrich' in d) { const k = needsEnrich().length, rvn = reviewIds().length;
+      if (!k && rvn) return openReview();
+      if (await confirmDialog('Aanvullen via MusicBrainz?', `${n(k, 'album', 'albums')} zonder gegevens. Duurt ongeveer ${Math.max(1, Math.ceil(k * 4.5 / 60))} minuten; houd de app open. Duidelijke treffers worden direct aangevuld, twijfelgevallen komen in Nalopen.`, 'Starten', false)) closeTop(1, runEnrich); }
     if ('about' in d) openAbout();
     if ('out' in d && await confirmDialog('Uitloggen?', 'Je collectie blijft bewaard. Log opnieuw in om verder te gaan.', 'Uitloggen', false)) { localStorage.removeItem(CACHE_KEY); await db.signOut(); location.reload(); }
   });
@@ -1035,6 +1040,7 @@ function showImport() {
     el.addEventListener('click', e => {
       if (e.target.closest('[data-bg]')) closeTop();
       if (e.target.closest('[data-show]')) closeTop(1, () => go('collectie'));
+      if (e.target.closest('[data-enrichnow]')) closeTop(1, runEnrich);
       if (e.target.closest('[data-nocover]')) closeTop(1, () => { S.tabFilters.collectie = { ...mkFilters(), noCover: true }; S.tab === 'collectie' ? rerenderMain() : go('collectie'); });
     });
   }, { cls: 'import' });
@@ -1048,7 +1054,7 @@ function updateImport() {
     const noCov = Math.min(I.noCover, I.done);
     box.innerHTML = `<div class="impdone"><div class="spin still"></div><h3>Alles staat erin</h3><p class="mute">${n(I.done, 'album', 'albums')} geïmporteerd uit ${esc(I.fileName)}${I.skipped ? `, ${I.skipped} overgeslagen (stonden er al in)` : ''}${I.failed ? `, ${I.failed} mislukt` : ''}.</p></div>
       <div class="stats"><div><b>${I.done}</b><span>geïmporteerd</span></div><div><b>${I.favs}</b><span>favorieten</span></div><div><b>${noCov}</b><span>zonder hoes</span></div></div>
-      <button class="btn red wide" data-show>Bekijk je collectie</button>${noCov ? `<button class="link" data-nocover style="align-self:center">${n(noCov, 'album', 'albums')} zonder hoes nalopen</button>` : ''}`;
+      ${needsEnrich().length ? `<button class="btn red wide" data-enrichnow>${n(needsEnrich().length, 'album', 'albums')} aanvullen via MusicBrainz</button><button class="btn wide" data-show>Bekijk je collectie</button>` : `<button class="btn red wide" data-show>Bekijk je collectie</button>`}`;
     return;
   }
   const cur = I.years.find(y => y.state === 'bezig');
@@ -1059,13 +1065,125 @@ function updateImport() {
     <button class="btn wide" data-bg>Verder op de achtergrond</button>`;
 }
 
+
+// ───────────────────────── Aanvullen via MusicBrainz (hoes, jaar, label, land, genres)
+const REVIEW_KEY = 'dw-review-v1';
+const readReview = () => { try { return JSON.parse(localStorage.getItem(REVIEW_KEY)) || {}; } catch { return {}; } };
+const writeReview = r => localStorage.setItem(REVIEW_KEY, JSON.stringify(r));
+const norm = x => String(x || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').replace(/^(the|de) /, '').trim();
+const reviewIds = () => Object.entries(readReview()).filter(([id, v]) => !v.none && find(id)).map(([id]) => id);
+const needsEnrich = () => { const rv = readReview(); return S.albums.filter(a => !a.musicbrainz_id && !rv[a.id]); };
+
+// Neemt een gekozen MusicBrainz-album over: jaar van MusicBrainz, hoes, label/land als die leeg zijn, genres als het album er nog geen heeft.
+async function applyMatch(a, hit) {
+  const det = await albumDetails(hit);
+  const patch = { musicbrainz_id: hit.mbid, cover_url: a.cover_url || coverUrl(hit.mbid, 500), year: hit.year || a.year, label: a.label || det.label, country: a.country || det.country };
+  if (S.albums.some(x => x !== a && x.musicbrainz_id === hit.mbid)) delete patch.musicbrainz_id; // al gekoppeld aan een ander album
+  let ids = [...(a.subgenres || [])];
+  if (!ids.length) {
+    for (const g of det.genres) {
+      const mg = mainFor(g); const nm = mg ? mg.name : genreName(g);
+      let sub = S.subgenres.find(x => canonKey(x.name) === canonKey(nm));
+      if (!sub) { const mains = mg ? [mg.id] : guessMains(nm); if (!mains.length) continue; sub = await db.createSubgenre(nm, mains); S.subgenres.push(sub); }
+      if (!ids.includes(sub.id)) ids.push(sub.id);
+    }
+  }
+  const saved = await db.saveAlbum({ ...a, ...patch, id: a.id }, ids);
+  Object.assign(a, saved);
+}
+
+async function runEnrich() {
+  if (S.enrich?.running) return showEnrich();
+  const list = needsEnrich(); if (!list.length) { toast('Alle albums zijn al aangevuld'); return openReview(); }
+  S.enrich = { total: list.length, done: 0, ok: 0, review: 0, none: 0, running: true, hidden: false, current: '' };
+  showEnrich();
+  const rv = readReview();
+  for (const a of list) {
+    if (!S.enrich) return;
+    S.enrich.current = `${a.artist} – ${a.title}`; updateEnrich();
+    try {
+      const res = await searchAlbums({ artist: a.artist, title: a.title });
+      const exact = res.filter(r => norm(r.artist) === norm(a.artist) && norm(r.title) === norm(a.title));
+      if (exact.length) { await applyMatch(a, exact[0]); S.enrich.ok++; }
+      else { rv[a.id] = { cands: res.slice(0, 6) }; writeReview(rv); res.length ? S.enrich.review++ : S.enrich.none++; }
+    } catch (e) {
+      if (/verbinding|reageert niet/.test(String(e.message))) { toast('Aanvullen gepauzeerd: ' + errMsg(e)); break; }
+      rv[a.id] = { cands: [], error: errMsg(e) }; writeReview(rv); S.enrich.none++;
+    }
+    S.enrich.done++; updateEnrich();
+  }
+  S.enrich.running = false; writeCache(); rerenderMain(); updateEnrich();
+  if (S.enrich.hidden) toast(`${n(S.enrich.ok, 'album', 'albums')} aangevuld`, 'Bekijken', showEnrich, 8000);
+}
+function showEnrich() {
+  if (!S.enrich) return;
+  S.enrich.hidden = false; rerenderMain();
+  sheet('<div id="enbody"></div>', (el, entry) => {
+    entry.onRemove = () => { if (S.enrich?.running) { S.enrich.hidden = true; } else S.enrich = null; rerenderMain(); };
+    el.addEventListener('click', e => {
+      if (e.target.closest('[data-bg]')) closeTop();
+      if (e.target.closest('[data-stop]')) { S.enrich.running = false; S.enrich = { ...S.enrich, stopped: true }; const st = S.enrich; S.enrich = null; closeTop(); toast(`Gestopt na ${n(st.done, 'album', 'albums')}`); }
+      if (e.target.closest('[data-review]')) closeTop(1, openReview);
+    });
+  }, { cls: 'import' });
+  updateEnrich();
+}
+function updateEnrich() {
+  const E = S.enrich; if (!E) return;
+  if (E.hidden) { const pl = document.querySelector('[data-act=enrich]'); if (pl) pl.innerHTML = `${ic('search', 'xs')} Aanvullen ${Math.round(E.done / Math.max(1, E.total) * 100)}%`; return; }
+  const box = document.getElementById('enbody'); if (!box) return;
+  const toReview = reviewIds().length;
+  if (!E.running) {
+    box.innerHTML = `<div class="impdone"><div class="spin still"></div><h3>Aanvullen klaar</h3><p class="mute">Hoes, jaar, label, land en genres opgehaald bij MusicBrainz.</p></div>
+      <div class="stats"><div><b>${E.ok}</b><span>aangevuld</span></div><div><b>${E.review}</b><span>nalopen</span></div><div><b>${E.none}</b><span>niet gevonden</span></div></div>
+      ${toReview ? `<button class="btn red wide" data-review>${n(toReview, 'album', 'albums')} nalopen</button>` : '<button class="btn red wide" data-bg>Klaar</button>'}`;
+    return;
+  }
+  box.innerHTML = `<div class="imphead"><div class="spin"></div><div><h3>Aanvullen via MusicBrainz</h3><p class="mute">${E.done + 1} van ${E.total} · ${esc(E.current)}</p></div></div>
+    <div class="progress"><span style="width:${Math.round(E.done / Math.max(1, E.total) * 100)}%"></span></div>
+    <div class="pnums"><span>${E.ok} aangevuld · ${E.review} nalopen · ${E.none} niet gevonden</span><span>±${Math.ceil((E.total - E.done) * 4.5 / 60)} min</span></div>
+    <p class="note" style="margin:0">MusicBrainz staat ongeveer één vraag per seconde toe, dus dit duurt even. Houd de app open; stoppen en later verdergaan kan.</p>
+    <div class="two"><button class="btn" data-stop>Stoppen</button><button class="btn" data-bg>Op de achtergrond</button></div>`;
+}
+
+// Nalopen: per album de kandidaten uit MusicBrainz, of opnieuw zoeken
+function openReview() {
+  const { el } = screen(`<header class="head">${back()}<h1>Nalopen</h1></header><div class="body" id="rvb"></div>`, { label: 'Nalopen' });
+  let i = 0;
+  const draw = async (cands) => {
+    const live = reviewIds();
+    if (!live.length) { $('#rvb', el).innerHTML = `<div class="empty-state"><div class="spin still"></div><div>Niets meer na te lopen.</div></div>`; return; }
+    if (i >= live.length) i = 0;
+    const a = find(live[i]); const r = readReview()[a.id]; const list = cands || r.cands || [];
+    $('#rvb', el).innerHTML = `<p class="mute" style="margin:0">${i + 1} van ${live.length}</p>
+      <div><div class="et">${esc(a.title)}</div><div class="ea">${esc(a.artist)}</div><div class="em">${a.year || ''}</div></div>
+      <label class="searchbox">${ic('search', 'xs')}<input id="rvq" value="${esc(a.artist + ' ' + a.title)}" aria-label="Opnieuw zoeken"></label>
+      <div>${list.length ? `<p class="sec-title">Kies het juiste album</p>` + list.map((c, k) => `<div class="result" data-pick="${k}" role="button" tabindex="0"><div class="cv"><img loading="lazy" alt="" src="${coverUrl(c.mbid, 250)}" onload="this.classList.add('ok')" onerror="this.remove()"></div><div class="tx"><div class="t">${esc(c.title)}</div><div class="s">${esc(c.artist)}${c.year ? ' · ' + c.year : ''}${c.type ? ' · ' + esc(c.type) : ''}</div></div></div>`).join('') : `<p class="mute">${r.error ? esc(r.error) : 'Niets gevonden in MusicBrainz. Pas de zoekterm aan.'}</p>`}</div>
+      <div class="two"><button class="btn" data-skip>Overslaan</button><button class="btn" data-none>Geen van deze</button></div>`;
+    el._list = list; el._a = a;
+  };
+  el.addEventListener('click', async e => {
+    const pk = e.target.closest('[data-pick]');
+    if (pk) { const a = el._a, hit = el._list[+pk.dataset.pick]; pk.innerHTML = loading('Gegevens ophalen…');
+      try { await applyMatch(a, hit); const r = readReview(); delete r[a.id]; writeReview(r); writeCache(); rerenderMain(); toast(`${a.title} aangevuld`); }
+      catch (er) { toast('Opslaan mislukt: ' + errMsg(er)); }
+      return draw(); }
+    if (e.target.closest('[data-skip]')) { i++; return draw(); }
+    if (e.target.closest('[data-none]')) { const r = readReview(); r[el._a.id] = { cands: [], none: true }; writeReview(r); return draw(); }
+  });
+  el.addEventListener('keydown', async e => {
+    if (e.target.id === 'rvq' && e.key === 'Enter') { e.preventDefault(); const q = e.target.value; $('#rvb .result')?.parentElement && ($('#rvb', el).querySelector('.two').insertAdjacentHTML('beforebegin', loading('Zoeken…'))); try { const res = await searchAlbums(q); const r = readReview(); r[el._a.id] = { cands: res.slice(0, 6) }; writeReview(r); draw(res.slice(0, 6)); } catch (er) { toast(errMsg(er)); draw(); } }
+  });
+  draw();
+}
+
 // ───────────────────────── Nieuwe versie van de app
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
   let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (reloaded) return; reloaded = true;
-    if (!overlayCount() && !S.importing) location.reload(); else toast('Nieuwe versie klaar', 'Vernieuwen', () => location.reload(), 15000);
+    if (!overlayCount() && !S.importing && !S.enrich?.running) location.reload(); else toast('Nieuwe versie klaar', 'Vernieuwen', () => location.reload(), 15000);
   });
 }
 boot();
