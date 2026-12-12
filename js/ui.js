@@ -37,7 +37,7 @@ addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role=button]:not(button)')) { e.preventDefault(); e.target.click(); }
 });
 
-function focusFirst(el) { setTimeout(() => (el.querySelector('[autofocus]') || el.querySelector('h1,h3,[data-close]'))?.focus?.({ preventScroll: true }), 30); }
+function focusFirst(el) { setTimeout(() => (el.querySelector('[autofocus]') || el.querySelector('[data-focus]') || el.querySelector('h1,h3,[data-close]'))?.focus?.({ preventScroll: true }), 30); }
 
 export function screen(html, { right = false, label = '' } = {}) {
   const el = document.createElement('div'); el.className = 'screen' + (right ? ' right' : '');
@@ -103,6 +103,6 @@ export function errMsg(e) {
   if (/albums_links_https|check constraint/i.test(m)) return 'een link moet met https:// beginnen';
   if (/duplicate key|unique/i.test(m)) return 'dit bestaat al';
   if (/aborted|timeout/i.test(m)) return 'de server reageert niet';
-  if (/[A-Za-z]{4,}\s[a-z]+\s[a-z]+/.test(m) && !/[ëéïöü]|\b(de|het|een|niet)\b/.test(m)) return 'er ging iets mis (' + m.slice(0, 80) + ')';
+  if (/[A-Za-z]{4,}\s[a-z]+\s[a-z]+/.test(m) && !/[ëéïöü]|\b(de|het|een|niet|geen|met|gaf|fout|van|is|dit|dat)\b/i.test(m)) return 'er ging iets mis (' + m.slice(0, 80) + ')';
   return m;
 }

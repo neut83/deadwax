@@ -28,20 +28,22 @@ const canShareTarget = /Android/i.test(navigator.userAgent);
 let db;
 const mkFilters = () => ({ mains: new Set(), subs: new Set(), countries: new Set(), labels: new Set(), artists: new Set(), from: null, to: null, favOnly: false, comps: true, noCover: false });
 const cloneFilters = f => ({ ...f, mains: new Set(f.mains), subs: new Set(f.subs), countries: new Set(f.countries), labels: new Set(f.labels), artists: new Set(f.artists) });
+// In de demo krijgen alle sleutels een eigen voorvoegsel, zodat je echte instellingen niet worden geraakt
+const DK = k => (new URLSearchParams(location.search).has('demo') ? 'demo-' : '') + k;
 const readJSON = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k)) }; } catch { return d; } };
 const S = {
   albums: [], subgenres: [], mains: [], settings: { preferred_service: 'qobuz', year_end_reminder: true },
   tab: 'nieuw', loaded: false, lastSync: null, offline: false, importing: null,
-  view: readJSON('dw-view2', { nieuw: 'list', collectie: 'list', favorieten: 'list' }),
-  sort: readJSON('dw-sort2', { nieuw: 'recent', collectie: 'jaar', favorieten: 'genre' }),
+  view: readJSON(DK('dw-view2'), { nieuw: 'list', collectie: 'list', favorieten: 'list' }),
+  sort: readJSON(DK('dw-sort2'), { nieuw: 'recent', collectie: 'jaar', favorieten: 'genre' }),
   tabFilters: { nieuw: mkFilters(), collectie: mkFilters(), favorieten: mkFilters() },
   get filters() { return this.tabFilters[this.tab]; },
   ...(() => { const k = (new URLSearchParams(location.search).has('demo') ? 'demo-' : '') + 'dw-years2';
     try { const v = JSON.parse(localStorage.getItem(k)); if (v && Array.isArray(v.open)) return { openYears: new Set(v.open), knownYears: new Set(v.known || v.open) }; } catch {}
-    return { openYears: new Set([year(), year() - 1]), knownYears: new Set() }; })(), tipSeen: localStorage.getItem('dw-tip') === '1',
+    return { openYears: new Set([year(), year() - 1]), knownYears: new Set() }; })(), tipSeen: localStorage.getItem(DK('dw-tip')) === '1',
 };
 const saveYears = () => { try { localStorage.setItem((new URLSearchParams(location.search).has('demo') ? 'demo-' : '') + 'dw-years2', JSON.stringify({ open: [...S.openYears], known: [...S.knownYears] })); } catch {} };
-const saveViewPrefs = () => { localStorage.setItem('dw-view2', JSON.stringify(S.view)); localStorage.setItem('dw-sort2', JSON.stringify(S.sort)); };
+const saveViewPrefs = () => { localStorage.setItem(DK('dw-view2'), JSON.stringify(S.view)); localStorage.setItem(DK('dw-sort2'), JSON.stringify(S.sort)); };
 
 // ───────────────────────── Genres
 const subById = id => S.subgenres.find(s => s.id === id);
@@ -96,7 +98,7 @@ async function boot() {
   const session = await db.session().catch(() => null);
   hideSplash();
   if (!session) return renderLogin(navigator.onLine ? '' : 'Je bent offline. Inloggen kan pas als je weer verbinding hebt.');
-  db.onAuth(event => { if (event === 'SIGNED_OUT') { localStorage.removeItem(CACHE_KEY); clearMbState(); location.reload(); } });
+  db.onAuth(event => { if (event === 'SIGNED_OUT') { if (!db.demo) localStorage.removeItem(CACHE_KEY); clearMbState(); location.reload(); } });
   let checking = false;
   setSessionErrorHandler(async () => { if (checking) return; checking = true; const ok = await db.refresh().catch(() => false); checking = false; if (!ok) renderLogin('Je sessie is verlopen. Log opnieuw in.'); });
   start();
@@ -195,7 +197,7 @@ function render() {
 
 function banner() {
   if (S.tab !== 'nieuw' || !S.loaded) return '';
-  const nieuw = byTab('nieuw'); const later = +localStorage.getItem('dw-later') || 0;
+  const nieuw = byTab('nieuw'); const later = +localStorage.getItem(DK('dw-later')) || 0;
   const mo = new Date().getMonth();
   if (nieuw.length && S.settings.year_end_reminder && Date.now() > later) {
     const old = nieuw.some(a => new Date(a.added_at).getFullYear() < year());
@@ -231,7 +233,7 @@ function mainHtml() {
     ${t === 'nieuw' ? `<button class="iconbtn phone-only" data-act="menu" aria-label="Meer">${ic('dots')}</button>` : `<button class="iconbtn phone-only" data-act="settings" aria-label="Instellingen">${ic('gear')}</button>`}
   </header>`;
   const imp = (S.importing && S.importing.hidden ? `<button class="pill on" data-act="import">${ic('upload', 'xs')} Importeren ${Math.round(S.importing.done / Math.max(1, S.importing.total) * 100)}%</button>` : '')
-    + (S.mb && S.mb.hidden && S.mb.running ? `<button class="pill on" data-act="mb">${ic('search', 'xs')} Bijwerken ${Math.round(S.mb.done / Math.max(1, S.mb.total) * 100)}%</button>` : '')
+    + (S.mb && S.mb.hidden && S.mb.running ? `<button class="pill on" data-act="mb">${ic('searchcheck', 'xs')} Nakijken ${Math.round(S.mb.done / Math.max(1, S.mb.total) * 100)}%</button>` : '')
     + (S.cv && S.cv.hidden && S.cv.running ? `<button class="pill on" data-act="cv">${ic('image', 'xs')} Hoezen ${Math.round(S.cv.done / Math.max(1, S.cv.total) * 100)}%</button>` : '');
   const toolbar = `<div class="toolbar"><button class="pill" data-act="filter" aria-haspopup="dialog">${ic('filter', 'xs')} Filter${fc ? `<span class="badge">${fc}</span>` : ''}</button>${filterPills()}${imp}
     <span class="spacer"></span><button class="pill desk-only" data-act="view">${ic(S.view[t] === 'grid' ? 'grid' : 'list', 'xs')} Weergave</button>
@@ -321,8 +323,8 @@ function bindMain() {
       return rerenderMain();
     }
     const act = { expand: () => { S._years.forEach(y => S.openYears.add(y)); saveYears(); rerenderMain(); document.querySelector('[data-act=collapse]')?.focus({ preventScroll: true }); }, collapse: () => { S.openYears.clear(); saveYears(); rerenderMain(); document.querySelector('[data-act=expand]')?.focus({ preventScroll: true }); }, retry: () => { S.lastSync = null; sync(true); }, add: () => openAdd(''), settings: openSettings, search: () => openSearch(''), menu: nieuwMenu, filter: () => openFilter(t), view: openView, closeList, import: showImport, mb: progressSheet, cv: coverSheet,
-      tip: () => { S.tipSeen = true; localStorage.setItem('dw-tip', '1'); rerenderMain(); },
-      later: () => { localStorage.setItem('dw-later', String(Date.now() + 3 * 86400000)); rerenderMain(); } }[d.act];
+      tip: () => { S.tipSeen = true; localStorage.setItem(DK('dw-tip'), '1'); rerenderMain(); },
+      later: () => { localStorage.setItem(DK('dw-later'), String(Date.now() + 3 * 86400000)); rerenderMain(); } }[d.act];
     act?.();
   };
   bindDeskSearch();
@@ -482,7 +484,7 @@ async function closeList() {
   try {
     for (const a of toKeep) { await db.updateAlbum(a.id, { status: 'collectie' }); a.status = 'collectie'; }
     await db.deleteAlbums(toDelete.map(a => a.id)); S.albums = S.albums.filter(a => !toDelete.includes(a));
-    S.tabFilters.nieuw = mkFilters(); localStorage.removeItem('dw-later'); writeCache(); rerenderMain();
+    S.tabFilters.nieuw = mkFilters(); localStorage.removeItem(DK('dw-later')); writeCache(); rerenderMain();
     toast(`Nieuw in ${year()} is afgesloten${toKeep.length ? ` · ${n(toKeep.length, 'favoriet', 'favorieten')} naar je collectie` : ''}`);
   } catch (e) { toast('Afsluiten mislukt: ' + errMsg(e)); sync(true); }
 }
@@ -528,8 +530,9 @@ function openFilter(anchor) {
     <div class="card">${tab !== 'favorieten' ? `<button class="item" data-tg="favOnly"><span class="grow">Alleen favorieten</span><span class="switch ${f.favOnly ? 'on' : ''}"></span></button>` : ''}
       <button class="item" data-tg="comps"><span class="grow">Verzamelalbums tonen</span><span class="switch ${f.comps ? 'on' : ''}"></span></button>
       ${base.some(a => !a.cover_url) ? `<button class="item" data-tg="noCover"><span class="grow">Alleen albums zonder hoes</span><span class="switch ${f.noCover ? 'on' : ''}"></span></button>` : ''}</div>
-    <button class="btn red wide" data-done>${okText()}</button>`;
+    <div class="actionbar"><button class="btn red wide" data-done>${okText()}</button></div>`;
   sheet(body(), (el, entry) => {
+    bars(el);
     const upd = () => { el.querySelector('[data-done]').textContent = okText(); };
     el.addEventListener('click', e => {
       const c = e.target.closest('[data-f]');
@@ -541,7 +544,7 @@ function openFilter(anchor) {
         return upd();
       }
       const tg = e.target.closest('[data-tg]'); if (tg) { f[tg.dataset.tg] = !f[tg.dataset.tg]; tg.querySelector('.switch').classList.toggle('on', f[tg.dataset.tg]); return upd(); }
-      if (e.target.closest('[data-clear]')) { Object.assign(f, mkFilters()); el.innerHTML = '<div class="grab"></div>' + body(); return; }
+      if (e.target.closest('[data-clear]')) { Object.assign(f, mkFilters()); el.innerHTML = '<div class="grab"></div>' + body(); bars(el); return; }
       if (e.target.closest('[data-done]')) { S.tabFilters[tab] = f; closeTop(); rerenderMain(); }
     });
     el.addEventListener('change', e => {
@@ -737,22 +740,28 @@ function openEdit(a, { isNew = false, manual = false, hit = null, fromAdd = fals
         <div class="taginput">${tags.map((t, i) => isMarker(t) ? '' : `<span class="chip on">${t.mains.length ? esc(t.name) : `<button class="fix" data-fixtag="${i}">${esc(t.name)} <span class="err">· kies hoofdgenre</span></button>`}<button data-untag="${i}" aria-label="${esc(t.name)} weghalen">${ic('close', 'xs')}</button></span>`).join('')}
           ${details === 'loading' && !tagsTouched ? '<span class="mute"><span class="spin sm"></span> genres ophalen…</span>' : ''}</div>
         <input class="input" id="tagq" placeholder="Subgenre toevoegen" style="margin-top:10px" autocomplete="off" aria-label="Subgenre toevoegen"><div id="tags"></div></div>
-      <div><p class="sec-title">Hoofdgenre <span class="mute">${noMain ? '· kies er minimaal één' : '(volgt uit subgenres)'}</span></p>
-        <div class="chips">${allMains.map(m => m === primary ? `<span class="chip mg" title="Primair: hieronder staat het album in Favorieten">${esc(mainById(m).name)}</span>` : `<button class="chip" data-primary="${m}" aria-label="${esc(mainById(m).name)} voorop zetten">${esc(mainById(m).name)}</button>`).join('') || (noMain ? '' : '<span class="mute">Nog geen</span>')}
-          ${noMain ? '' : `<button class="link" data-mainsopen>${mainsOpen ? 'Klaar' : 'Hoofdgenre zonder subgenre'}</button>`}</div>
+      <div id="mainsbox"><p class="sec-title">Hoofdgenres${noMain ? ' · kies er minimaal één' : ''}</p>
+        ${mainsOpen ? `<p class="note" style="margin:0 0 10px">Tik om een hoofdgenre aan of uit te zetten. Met een slotje: komt van een subgenre, verander je via dat subgenre.</p>
+          <div class="chips">${S.mains.map(m => { const on = derived.has(m.id) || markers.has(m.id), lk = derived.has(m.id);
+            return `<button class="chip ${on ? 'sel' : ''} ${lk ? 'locked' : ''}" data-main="${m.id}" aria-pressed="${on}"${lk ? ` aria-disabled="true" aria-label="${esc(m.name)}, komt van een subgenre"` : ''}>${esc(m.name)}${lk ? ic('lock', 'xs') : ''}</button>`; }).join('')}</div>`
+        : `<div class="chips">${allMains.map(m => { const nm = esc(mainById(m).name), lo = !derived.has(m);
+            return `<span class="chip ${m === primary ? 'mg' : ''}">${m === primary ? nm : `<button class="fix" data-primary="${m}" aria-label="${nm} voorop zetten">${nm}</button>`}${lo && derived.size ? `<button class="x" data-unmain="${m}" aria-label="${nm} weghalen">${ic('close', 'xs')}</button>` : ''}</span>`; }).join('') || '<span class="mute">Nog geen</span>'}</div>
+          ${(() => { const der = allMains.filter(m => derived.has(m)), lo = allMains.filter(m => !derived.has(m)), nm = m => esc(mainById(m).name);
+            const t = [lo.length && der.length ? `${joinNl(der.map(nm))} ${der.length === 1 ? 'komt' : 'komen'} van je subgenres. ${joinNl(lo.map(nm))} ${lo.length === 1 ? 'is' : 'zijn'} los toegevoegd.` : '',
+              allMains.length > 1 ? 'Het eerste hoofdgenre bepaalt waar het album in Favorieten staat; tik op een ander om het voorop te zetten.' : ''].filter(Boolean).join(' ');
+            return t ? `<p class="note">${t}</p>` : ''; })()}`}
         ${noMain && showErr ? '<p class="err small" style="margin:10px 0 0">Dit album heeft nog geen hoofdgenre. Tik er een aan, of voeg een subgenre toe.</p>' : ''}
-        ${allMains.length > 1 ? '<p class="note">Het eerste hoofdgenre bepaalt waar het album in Favorieten staat. Tik op een ander hoofdgenre om het voorop te zetten.</p>' : ''}
-        ${mainsOpen ? `<div class="chips" style="margin-top:10px">${S.mains.map(m => `<button class="chip ${derived.has(m.id) || markers.has(m.id) ? 'sel' : ''} ${derived.has(m.id) ? 'locked' : ''}" data-main="${m.id}" aria-pressed="${derived.has(m.id) || markers.has(m.id)}">${esc(m.name)}</button>`).join('')}</div>` : ''}</div>
+        ${noMain ? '' : `<button class="link tg" data-mainsopen aria-expanded="${mainsOpen}" aria-controls="mainsbox" style="margin-top:10px">Hoofdgenres aanpassen${ic(mainsOpen ? 'up' : 'down', 'xs')}</button>`}</div>
       <div><p class="sec-title">Toevoegen aan</p><div class="seg" role="radiogroup"><button class="${form.status === 'nieuw' ? 'on' : ''}" data-st="nieuw" role="radio" aria-checked="${form.status === 'nieuw'}">Nieuw in ${year()}</button><button class="${form.status === 'collectie' ? 'on' : ''}" data-st="collectie" role="radio" aria-checked="${form.status === 'collectie'}">Mijn collectie</button></div></div>
       <div class="card"><button class="item" data-fv><span class="grow">Favoriet</span><span class="switch ${form.is_favorite ? 'on' : ''}"></span></button>
         <button class="item" data-comp><span class="grow">Verzamelalbum<span class="sub">Various Artists</span></span><span class="switch ${form.is_compilation ? 'on' : ''}"></span></button></div>
       <div class="fields"><div class="field"><label for="l-${firstLink}">Link (${serviceName(firstLink)})</label><input class="input" id="l-${firstLink}" name="${firstLink}" value="${esc(form[firstLink] || '')}" placeholder="https://"></div>
         ${linksOpen ? Object.values(SERVICES).filter(([, f]) => f !== firstLink).map(([nm, f]) => `<div class="field"><label for="l-${f}">${nm}</label><input class="input" id="l-${f}" name="${f}" value="${esc(form[f] || '')}" placeholder="https://"></div>`).join('')
           + `<div class="field"><label for="l-cover">Hoes (afbeelding)</label><input class="input" id="l-cover" name="cover_url" value="${esc(form.cover_url || '')}" placeholder="https://"></div>`
-          : `<button class="link" data-links>Andere links: ${Object.values(SERVICES).filter(([, f]) => f !== firstLink).map(([nm]) => nm).join(', ')}</button>`}</div>
+          : `<button class="link tg" data-links aria-expanded="false">Andere links: ${Object.values(SERVICES).filter(([, f]) => f !== firstLink).map(([nm]) => nm).join(', ')}${ic('down', 'xs')}</button>`}</div>
       <p class="err hidden" id="eerr" role="alert"></p>
-      <div class="btnrow"><button class="btn desk-only" data-close>Annuleren</button><button class="btn red" data-save>${isNew ? 'Opslaan' : 'Wijzigingen opslaan'}</button></div>`;
-    saveState();
+      <div class="actionbar"><div class="btnrow"><button class="btn desk-only" data-close>Annuleren</button><button class="btn red" data-save>${isNew ? 'Opslaan' : 'Wijzigingen opslaan'}</button></div></div>`;
+    saveState(); bars(el);
   };
   // Opslaan kan pas met een jaar en minimaal één hoofdgenre
   function saveState() {
@@ -770,7 +779,7 @@ function openEdit(a, { isNew = false, manual = false, hit = null, fromAdd = fals
     if (saving) { details = 'done'; return; }
     if (!form.label && det.label) form.label = det.label;
     if (!form.country && det.country) form.country = det.country;
-    if (!tagsTouched) for (const g0 of det.genres) addTag(g0, true);
+    if (!tagsTouched) for (const g0 of mbGenres(det.genres)) addTag(g0, true);
     details = 'done'; draw();
   }).catch(() => { details = 'done'; if (el.isConnected && !saving) draw(); });
   function addTag(raw, auto = false) {
@@ -824,17 +833,17 @@ function openEdit(a, { isNew = false, manual = false, hit = null, fromAdd = fals
       if (det.country) form.country = det.country;
       if (o.name) { form.title = det.title || hit.title || form.title; form.artist = det.artist || hit.artist || form.artist; }
       for (const f of LINK_FIELDS) if (!form[f] && det.links[f]) form[f] = det.links[f];
-      if (o.genres && det.genres.length) { tags.length = 0; for (const g0 of det.genres) addTag(g0, true); tagsTouched = true; }
+      if (o.genres && det.genres.length) { tags.length = 0; for (const g0 of mbGenres(det.genres)) addTag(g0, true); tagsTouched = true; }
       expanded = true; linksOpen = true; draw();
       toast('Ingevuld. Controleer en sla op.');
     }); }
-    const t = e.target.closest('[data-primary],[data-fixtag],[data-st],[data-fv],[data-comp],[data-main],[data-untag],[data-addsub],[data-addmain],[data-newsub],[data-save],[data-expand],[data-links],[data-mainsopen],[data-cc],[data-dup]'); if (!t) return;
+    const t = e.target.closest('[data-primary],[data-fixtag],[data-st],[data-fv],[data-comp],[data-main],[data-unmain],[data-untag],[data-addsub],[data-addmain],[data-newsub],[data-save],[data-expand],[data-links],[data-mainsopen],[data-cc],[data-dup]'); if (!t) return;
     sync(); const d = t.dataset;
     if (d.primary) {
       const m = +d.primary; const mk = tags.findIndex(x => isMarker(x) && x.mains.includes(m));
       if (mk >= 0) tags.unshift(tags.splice(mk, 1)[0]);
       else { const i = tags.findIndex(x => x.mains[0] === m); tags.unshift(i >= 0 ? tags.splice(i, 1)[0] : markerFor(mainById(m))); }
-      tagsTouched = true; draw(); return;
+      tagsTouched = true; draw(); $('[data-mainsopen]', el)?.focus({ preventScroll: true }); return;
     }
     if (d.fixtag) { const tg = tags[+d.fixtag]; return pickMains(tg.name, [], mains => { tg.mains = mains; draw(); }); }
     if (d.st) form.status = d.st;
@@ -852,13 +861,16 @@ function openEdit(a, { isNew = false, manual = false, hit = null, fromAdd = fals
       if (i >= 0) tags.splice(i, 1); else tags.push(markerFor(mainById(m)));
       tagsTouched = true;
     }
+    else if (d.unmain) { const m = +d.unmain; for (let i = tags.length - 1; i >= 0; i--) if (isMarker(tags[i]) && tags[i].mains.includes(m)) tags.splice(i, 1); tagsTouched = true; }
     else if ('untag' in d) { tags.splice(+d.untag, 1); tagsTouched = true; }
     else if (d.addsub) { tags.push({ ...subById(+d.addsub) }); tagsTouched = true; }
     else if (d.addmain) { addTag(mainById(+d.addmain).name); tagsTouched = true; }
     else if (d.newsub) { tagsTouched = true; return pickMains(d.newsub, guessMains(d.newsub), mains => { tags.push({ id: null, name: d.newsub, mains }); draw(); $('#tagq', el)?.focus(); }); }
     else if ('save' in d) return save();
     const focusTag = ['addsub', 'addmain'].some(k => k in d);
-    draw(); if (focusTag) $('#tagq', el)?.focus();
+    // Focus terug op dezelfde knop na het opnieuw tekenen (toetsenbord)
+    const again = d.main ? `[data-main="${d.main}"]` : ('mainsopen' in d || d.unmain || d.primary) ? '[data-mainsopen]' : d.st ? `[data-st="${d.st}"]` : 'fv' in d ? '[data-fv]' : 'comp' in d ? '[data-comp]' : null;
+    draw(); if (focusTag) $('#tagq', el)?.focus(); else if (again) $(again, el)?.focus({ preventScroll: true });
   });
   async function save() {
     if (saving) return;
@@ -903,6 +915,14 @@ function pickMains(name, preset, done) {
   });
 }
 
+// Vaste actiebalk: dunne lijn erboven zodra er inhoud onder doorloopt
+function bars(root) {
+  const bar = root.querySelector('.actionbar'); if (!bar) return;
+  const sc = bar.closest('.sheet') || (isDesk() ? bar.closest('.panel') : bar.closest('.screen')); if (!sc) return;
+  bar._upd = () => bar.classList.toggle('lined', sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2);
+  if (!sc._dwbars) { sc._dwbars = true; const all = () => sc.querySelectorAll('.actionbar').forEach(b => b._upd?.()); sc.addEventListener('scroll', all, { passive: true }); addEventListener('resize', all, { passive: true }); }
+  requestAnimationFrame(() => bar._upd?.());
+}
 // ───────────────────────── Instellingen
 const back = () => `<button class="iconbtn" data-close aria-label="${isDesk() ? 'Sluiten' : 'Terug'}">${ic(isDesk() ? 'close' : 'back')}</button>`;
 function openSettings() {
@@ -921,8 +941,8 @@ function openSettings() {
         <button class="item" data-exp="json">${ic('download', 's')}<span class="grow">Alles exporteren<span class="sub">JSON, om terug te zetten</span></span></button>
         <button class="item" data-exp="csv">${ic('download', 's')}<span class="grow">Exporteren als CSV<span class="sub">Voor Excel of Numbers</span></span></button>
         <button class="item" data-imp>${ic('upload', 's')}<span class="grow">Importeren<span class="sub">JSON of CSV</span></span></button>
-        <button class="item" data-mb>${ic('search', 's')}<span class="grow">Bijwerken via MusicBrainz<span class="sub">${[needsEnrich().length ? n(needsEnrich().length, 'album', 'albums') + ' niet gekoppeld' : '', reviewIds().length ? reviewIds().length + ' om na te lopen' : '', noneIds().length ? noneIds().length + ' niet gevonden' : '', fillIds().length ? fillIds().length + ' om aan te vullen' : '', diffCount() ? n(diffCount(), 'album wijkt', 'albums wijken') + ' af' : ''].filter(Boolean).join(' · ') || 'Alles gekoppeld en gelijk'}</span></span>${ic('right', 's')}</button>
-        <button class="item" data-qobuz>${ic('play', 's')}<span class="grow">Koppelen aan Qobuz<span class="sub">${n(S.albums.filter(a => !a.qobuz_url).length, 'album', 'albums')} zonder Qobuz-link</span></span>${ic('right', 's')}</button>
+        <button class="item" data-mb>${ic('searchcheck', 's')}<span class="grow">${MB_TITLE}<span class="sub">${(() => { const t = roundCounts().total, k = needsEnrich().length; return k ? `${n(k, 'album', 'albums')} nog niet nagekeken` : t ? `${t} om na te lopen` : 'Gegevens ophalen, aanvullen en vergelijken'; })()}</span></span>${ic('right', 's')}</button>
+        <button class="item" data-qobuz>${ic('link', 's')}<span class="grow">Linken met Qobuz<span class="sub">${n(S.albums.filter(a => !a.qobuz_url).length, 'album', 'albums')} zonder Qobuz-link</span></span>${ic('right', 's')}</button>
         <button class="item" data-covers>${ic('image', 's')}<span class="grow">Hoezen in eigen opslag<span class="sub">${coverStats().own} van ${coverStats().all} gekopieerd${S.coverBytes ? ' · ' + mbSize(S.coverBytes) : ''}</span></span>${ic('right', 's')}</button></div></div>
       <div><p class="sec-title">Over</p><div class="card"><button class="item" data-about>${ic('info', 's')}<span class="grow">Over Deadwax</span><span class="val">${VERSION}</span>${ic('right', 's')}</button>
         <button class="item" data-out>${ic('logout', 's')}<span class="grow">Uitloggen</span></button></div></div>`;
@@ -942,11 +962,11 @@ function openSettings() {
     if ('covers' in d) { if (S.cv?.running) return coverSheet(); startCovers(); }
     if ('mb' in d) {
       if (S.mb?.running) return progressSheet();
-      if (reviewIds().length || diffCount() || noneIds().length || fillIds().length) return mbChoice();
+      if (!needsEnrich().length && roundCounts().total) return openRound();
       startMB();
     }
     if ('about' in d) openAbout();
-    if ('out' in d && await confirmDialog('Uitloggen?', 'Je collectie blijft bewaard. Log opnieuw in om verder te gaan.', 'Uitloggen', false)) { localStorage.removeItem(CACHE_KEY); clearMbState(); await db.signOut(); location.reload(); }
+    if ('out' in d && await confirmDialog('Uitloggen?', 'Je collectie blijft bewaard. Log opnieuw in om verder te gaan.', 'Uitloggen', false)) { if (!db.demo) localStorage.removeItem(CACHE_KEY); clearMbState(); await db.signOut(); location.reload(); }
   });
 }
 function openMains() {
@@ -1154,7 +1174,7 @@ function updateImport() {
     box.innerHTML = `<div class="impdone"><div class="spin still"></div><h3>Alles staat erin</h3><p class="mute">${n(I.done, 'album', 'albums')} geïmporteerd uit ${esc(I.fileName)}${I.skipped ? `, ${I.skipped} overgeslagen (stonden er al in)` : ''}${I.failed ? `, ${I.failed} mislukt` : ''}.</p></div>
       <div class="stats"><div><b>${I.done}</b><span>geïmporteerd</span></div><div><b>${I.favs}</b><span>favorieten</span></div><div><b>${noCov}</b><span>zonder hoes</span></div></div>
       ${!needsEnrich().length && fillIds().length ? `<button class="btn red wide" data-fillnow>${n(fillIds().length, 'album', 'albums')} aanvullen</button>` : ''}
-      ${needsEnrich().length ? `<button class="btn red wide" data-enrichnow>${n(needsEnrich().length, 'album', 'albums')} opzoeken in MusicBrainz</button><button class="btn wide" data-show>Bekijk je collectie</button>` : `<button class="btn red wide" data-show>Bekijk je collectie</button>`}`;
+      ${needsEnrich().length ? `<button class="btn red wide" data-enrichnow>Gegevens ophalen voor ${n(needsEnrich().length, 'album', 'albums')}</button><button class="btn wide" data-show>Bekijk je collectie</button>` : `<button class="btn red wide" data-show>Bekijk je collectie</button>`}`;
     return;
   }
   const cur = I.years.find(y => y.state === 'bezig');
@@ -1187,7 +1207,7 @@ const isPause = e => /verbinding|reageert niet|fout (503|429)/.test(String(e?.me
 const linkedElsewhere = (mbid, id) => mbid && S.albums.find(x => x.id !== id && x.musicbrainz_id === mbid);
 const LINK_FIELDS = ['qobuz_url', 'spotify_url', 'tidal_url', 'apple_music_url'];
 const LINK_NAMES = 'Qobuz, Spotify, Tidal of Apple Music';
-const MB_TITLE = 'Bijwerken via MusicBrainz';
+const MB_TITLE = 'Collectie nakijken';
 const FIELD_LABEL = { title: 'Album', artist: 'Artiest', year: 'Jaar', label: 'Label', country: 'Land' };
 const showVal = (f, v) => f === 'country' ? countryName(v) : String(v ?? '');
 const isName = f => f === 'title' || f === 'artist';
@@ -1205,6 +1225,18 @@ async function genreIds(names) {
   }
   return ids;
 }
+// Algemene genres ("rock", "metal") alleen gebruiken als de specifieke genres samen nog geen hoofdgenre opleveren
+function mbGenres(names) {
+  const specific = names.filter(g => !mainFor(g));
+  const mainsOf = g => { const ex = S.subgenres.find(x => canonKey(x.name) === canonKey(genreName(g))); return ex ? ex.mains : guessMains(genreName(g)); };
+  return specific.some(g => mainsOf(g).length) ? specific : names;
+}
+// Losse hoofdgenres (zonder subgenre) naast hoofdgenres die uit subgenres volgen
+const derivedMains = a => new Set((a.subgenres || []).map(subById).filter(s => s && !isMarker(s)).flatMap(s => s.mains));
+function looseMains(a) {
+  const der = derivedMains(a); if (!der.size) return [];
+  return [...new Set((a.subgenres || []).map(subById).filter(s => s && isMarker(s)).flatMap(s => s.mains))].filter(m => !der.has(m));
+}
 // Verschillen tussen jouw gegevens en MusicBrainz; genegeerde waarden tellen niet mee
 const ignored = (id, f, v) => { const x = readJ(IGNORE_KEY)[id]; return !!x && f in x && String(x[f]) === String(v); };
 function diffsFor(a, det) {
@@ -1212,8 +1244,9 @@ function diffsFor(a, det) {
   for (const f of ['title', 'artist', 'year', 'label', 'country']) {
     const v = det[f]; if (v == null || v === '') continue;
     if (String(v) === String(a[f] ?? '') || ignored(a.id, f, v)) continue;
-    out.push({ field: f, old: a[f] ?? null, new: v, on: !a[f] || f === 'year' || (isName(f) && norm(v) === norm(a[f])) });
+    out.push({ field: f, old: a[f] ?? null, new: v, pick: !a[f] || f === 'year' || (isName(f) && norm(v) === norm(a[f])) ? 'mb' : 'mine' });
   }
+  for (const m of looseMains(a)) if (!ignored(a.id, 'genre' + m, 'keep')) out.push({ field: 'genre', main: m, old: mainById(m)?.name || '', new: null, pick: 'mb' });
   return out;
 }
 // Koppelt een album aan MusicBrainz. Vult alleen lege velden; wat afwijkt komt in Verschillen.
@@ -1230,7 +1263,7 @@ async function applyMatch(id, hit, { name = false } = {}) {
   if (name) { patch.title = det.title || hit.title || a.title; patch.artist = det.artist || hit.artist || a.artist; }
   for (const f of LINK_FIELDS) if (!a[f] && det.links[f]) patch[f] = det.links[f];
   let ids = null;
-  if (!(a.subgenres || []).length && det.genres.length) { const g = await genreIds(det.genres); if (g.length) ids = g; }
+  if (!(a.subgenres || []).length && det.genres.length) { const g = await genreIds(mbGenres(det.genres)); if (g.length) ids = g; }
   const cur = find(id) || a;
   const saved = ids ? await db.saveAlbum({ ...cur, ...patch, id }, ids) : await db.updateAlbum(id, patch);
   const now = find(id) || cur; Object.assign(now, ids ? saved : patch);
@@ -1238,6 +1271,23 @@ async function applyMatch(id, hit, { name = false } = {}) {
   const all = readDiffs(); if (ds.length) all[id] = ds; else delete all[id]; writeDiffs(all);
   if (patch.cover_url) queueCover(id);
   return det;
+}
+
+// Wat er na te lopen is: albums om te kiezen, albums met verschillen, albums om aan te vullen
+const joinNl = arr => arr.length > 1 ? arr.slice(0, -1).join(', ') + ' en ' + arr[arr.length - 1] : (arr[0] || '');
+function cleanDiffs() {
+  const res = readDiffs();
+  for (const id of Object.keys(res)) {
+    const a = find(id); if (!a) { delete res[id]; continue; }
+    res[id] = res[id].filter(d => d.field === 'genre' ? looseMains(a).includes(d.main) && !ignored(id, 'genre' + d.main, 'keep')
+      : String(a[d.field] ?? '') === String(d.old ?? '') && !ignored(id, d.field, d.new));
+    if (!res[id].length) delete res[id];
+  }
+  writeDiffs(res); return res;
+}
+function roundCounts() {
+  const rv = reviewIds(), df = Object.keys(cleanDiffs()), rs = new Set([...rv, ...df]), fi = fillIds().filter(id => !rs.has(id));
+  return { rv, df, fi, total: rv.length + df.length + fi.length };
 }
 
 // Voortgangsblad
@@ -1249,9 +1299,7 @@ function progressSheet() {
     el.addEventListener('click', e => {
       if (e.target.closest('[data-bg]')) closeTop();
       const st = e.target.closest('[data-stop]'); if (st) { M.running = false; M.stopped = true; st.disabled = true; st.textContent = 'Stoppen…'; }
-      if (e.target.closest('[data-next]')) closeTop(1, () => openReview());
-      if (e.target.closest('[data-diffs]')) closeTop(1, openCheck);
-      if (e.target.closest('[data-fill]')) closeTop(1, () => openFill());
+      if (e.target.closest('[data-round]')) closeTop(1, () => openRound());
     });
   }, { cls: 'import' });
   drawProgress();
@@ -1259,11 +1307,11 @@ function progressSheet() {
 function drawProgress() {
   const M = S.mb; if (!M) return;
   const pct = Math.round(M.done / Math.max(1, M.total) * 100);
-  if (M.hidden) { const pl = document.querySelector('[data-act=mb]'); if (pl) pl.lastChild.textContent = ` Bijwerken ${pct}%`; return; }
+  if (M.hidden) { const pl = document.querySelector('[data-act=mb]'); if (pl) pl.lastChild.textContent = ` Nakijken ${pct}%`; return; }
   const box = document.getElementById('pb-mb'); if (!box) return;
   if (!M.running && M.finished) { box.innerHTML = M.summary(); return; }
   const left = (M.n1 - Math.min(M.done, M.n1)) * 7 + (M.total - Math.max(M.done, M.n1)) * 4;
-  box.innerHTML = `<div class="imphead"><div class="spin"></div><div><h3>${MB_TITLE}</h3><p class="mute">${M.check && M.n1 ? `Stap ${M.phase} van 2 · ` : ''}${M.phase === 1 ? 'opzoeken' : 'vergelijken'} · ${Math.min(M.done + 1, M.total)} van ${M.total}</p><p class="mute">${esc(M.current)}</p></div></div>
+  box.innerHTML = `<div class="imphead"><div class="spin"></div><div><h3>${MB_TITLE}</h3><p class="mute">${M.check && M.n1 ? `Deel ${M.phase} van 2 · ` : ''}${M.phase === 1 ? 'gegevens ophalen' : 'vergelijken'} · ${Math.min(M.done + 1, M.total)} van ${M.total}</p><p class="mute">${esc(M.current)}</p></div></div>
     <div class="progress"><span style="width:${pct}%"></span></div>
     <div class="pnums"><span>${M.line()}</span><span>±${Math.max(1, Math.ceil(left / 60))} min</span></div>
     <p class="note" style="margin:0">MusicBrainz staat ongeveer één vraag per seconde toe, dus dit duurt even. Houd de app open; stoppen en later verdergaan kan.</p>
@@ -1272,47 +1320,33 @@ function drawProgress() {
 
 async function startMB() {
   const k1 = needsEnrich().length, k2 = S.albums.filter(a => a.musicbrainz_id).length;
-  if (!k1 && !k2) return toast('Er is niets om bij te werken');
-  const parts = [k1 ? `${n(k1, 'album', 'albums')} zonder koppeling ${k1 === 1 ? 'wordt' : 'worden'} opgezocht; twijfelgevallen kun je daarna nalopen.` : '',
-    k2 ? `${n(k2, 'gekoppeld album', 'gekoppelde albums')} ${k2 === 1 ? 'wordt' : 'worden'} vergeleken (album, artiest, jaar, label, land); verschillen zie je daarna in een overzicht.` : '',
-    `Ontbrekende links naar ${LINK_NAMES} worden meteen toegevoegd. Duurt ongeveer ${Math.max(1, Math.ceil((k1 * 7 + k2 * 4) / 60))} minuten; houd de app open.`];
+  if (!k1 && !k2) return toast('Er is niets om na te kijken');
+  const parts = [k1 ? `Van ${n(k1, 'album', 'albums')} worden de gegevens opgehaald uit MusicBrainz.` : '',
+    k2 ? `${n(k2, 'album', 'albums')} met gegevens uit MusicBrainz ${k2 === 1 ? 'wordt' : 'worden'} vergeleken (album, artiest, jaar, label, land en genres).` : '',
+    `Wat je zelf moet nalopen, doe je daarna in één ronde. Ontbrekende links naar ${LINK_NAMES} worden meteen toegevoegd. Duurt ongeveer ${Math.max(1, Math.ceil((k1 * 7 + k2 * 4) / 60))} minuten; houd de app open.`];
   if (await confirmDialog(MB_TITLE + '?', parts.filter(Boolean).join(' '), 'Starten', false)) runMB();
 }
-// Er staat nog werk klaar: kiezen wat je wilt doen
-function mbChoice() {
-  const rvn = reviewIds().length, dn = diffCount(), nf = noneIds().length;
-  sheet(`<h3 style="margin:0">${MB_TITLE}</h3><div class="card">
-    ${rvn ? `<button class="item" data-c="rv">${ic('search', 's')}<span class="grow">Nalopen<span class="sub">${n(rvn, 'album', 'albums')} om zelf te kiezen</span></span>${ic('right', 's')}</button>` : ''}
-    ${dn ? `<button class="item" data-c="df">${ic('check', 's')}<span class="grow">Verschillen bekijken<span class="sub">${n(dn, 'album wijkt', 'albums wijken')} af van MusicBrainz</span></span>${ic('right', 's')}</button>` : ''}
-    ${fillIds().length ? `<button class="item" data-c="fi">${ic('edit', 's')}<span class="grow">Aanvullen<span class="sub">${n(fillIds().length, 'album', 'albums')} zonder jaar of hoofdgenre</span></span>${ic('right', 's')}</button>` : ''}
-    ${nf ? `<button class="item" data-c="nf">${ic('search', 's')}<span class="grow">Niet gevonden opnieuw opzoeken<span class="sub">${n(nf, 'album', 'albums')} waarbij je “Geen van deze” koos</span></span>${ic('right', 's')}</button>` : ''}
-    <button class="item" data-c="go">${ic('search', 's')}<span class="grow">Opnieuw bijwerken<span class="sub">Niet-gekoppelde albums opzoeken en de rest vergelijken</span></span>${ic('right', 's')}</button></div>`, el => {
-    el.addEventListener('click', e => { const c = e.target.closest('[data-c]')?.dataset.c; if (!c) return;
-      closeTop(1, { rv: () => openReview(), df: openCheck, fi: () => openFill(), nf: () => runMB({ check: false, retryNone: true }), go: startMB }[c]); });
-  });
-}
 
-// Eén ronde: eerst niet-gekoppelde albums opzoeken (twijfel → Nalopen), daarna gekoppelde albums vergelijken (verschillen → overzicht).
-// check:false = alleen opzoeken (na een import). retryNone: albums met "Geen van deze" opnieuw proberen.
+// Eén ronde: eerst gegevens ophalen voor albums zonder (twijfel → kiezen), daarna albums met gegevens vergelijken (verschillen).
+// check:false = alleen ophalen (na een import). retryNone: albums met "Geen van deze" opnieuw proberen.
 async function runMB({ check = true, retryNone = false } = {}) {
   if (S.mb?.running) return progressSheet();
   const firstIds = retryNone ? noneIds() : needsEnrich().map(a => a.id);
   const compIds = check ? S.albums.filter(a => a.musicbrainz_id).map(a => a.id) : [];
-  if (!firstIds.length && !compIds.length) { toast('Er is niets om bij te werken'); return reviewIds().length && openReview(); }
+  if (!firstIds.length && !compIds.length) { toast('Er is niets om na te kijken'); return roundCounts().total && openRound(); }
   const fresh = new Set();
-  const M = S.mb = { total: firstIds.length + compIds.length, n1: firstIds.length, done: 0, ok: 0, review: 0, none: 0, diffs: 0, links: 0, failed: 0,
+  const M = S.mb = { total: firstIds.length + compIds.length, n1: firstIds.length, done: 0, ok: 0, review: 0, none: 0, diffs: 0, diffAlbums: 0, links: 0, failed: 0,
     check: check && compIds.length > 0, running: true, hidden: false, finished: false, current: '', phase: firstIds.length ? 1 : 2,
-    line: () => M.phase === 2 ? `${M.ok} gekoppeld · ${M.review} om na te lopen · ${n(M.diffs, 'verschil', 'verschillen')}` : `${M.ok} gekoppeld · ${M.review} om na te lopen`,
-    summary: () => { const rvn = reviewIds().length, dn = diffCount();
-      return `<div class="impdone"><div class="spin still"></div><h3>${M.paused ? 'Bijwerken gepauzeerd' : M.stopped ? 'Bijwerken gestopt' : 'Bijwerken klaar'}</h3>
-        <p class="mute">${M.done} van ${M.total} albums nagekeken.${M.paused ? ` ${esc(M.paused)}. Start later opnieuw; wat klaar is, blijft bewaard.` : ''}</p></div>
-      <div class="stats"><div><b>${M.ok}</b><span>gekoppeld</span></div><div><b>${rvn}</b><span>om na te lopen</span></div><div><b>${dn}</b><span>wijken af</span></div></div>
-      ${M.links ? `<p class="note" style="margin:0">${n(M.links, 'link', 'links')} naar ${LINK_NAMES} toegevoegd.</p>` : ''}
-      ${M.failed ? `<p class="note" style="margin:0">${n(M.failed, 'album kon', 'albums konden')} niet worden opgehaald. Die komen bij de volgende ronde terug.</p>` : ''}
-      ${rvn ? `<button class="btn red wide" data-next>${n(rvn, 'album', 'albums')} nalopen</button>` : ''}
-      ${dn ? `<button class="btn ${rvn ? '' : 'red'} wide" data-diffs>Verschillen bekijken</button>` : ''}
-      ${fillIds().length ? `<button class="btn ${rvn || dn ? '' : 'red'} wide" data-fill>${n(fillIds().length, 'album', 'albums')} aanvullen</button>` : ''}
-      <button class="btn ${!rvn && !dn && !fillIds().length ? 'red' : 'ghost'} wide" data-bg>${!rvn && !dn && !fillIds().length ? 'Klaar' : 'Later'}</button>`; } };
+    line: () => M.phase === 2 ? `${M.ok} gevonden · ${M.review} om te kiezen · ${n(M.diffs, 'verschil', 'verschillen')}` : `${M.ok} gevonden · ${M.review} om te kiezen`,
+    head: () => M.paused ? 'Nakijken gepauzeerd' : M.stopped ? 'Nakijken gestopt' : 'Collectie nagekeken',
+    summary: () => { const c = roundCounts();
+      const parts = [c.rv.length ? n(c.rv.length, 'album', 'albums') + ' kiezen' : '', c.df.length ? n(c.df.length, 'album', 'albums') + ' met verschillen' : '', c.fi.length ? n(c.fi.length, 'album', 'albums') + ' aanvullen' : ''].filter(Boolean);
+      return `<div class="impdone"><div class="spin still"></div><h3>${M.head()}</h3>${M.paused ? `<p class="mute">${esc(M.paused)}. Start later opnieuw; wat klaar is, blijft bewaard.</p>` : ''}</div>
+      <div class="stats"><div><b>${M.done}</b><span>nagekeken</span></div><div><b>${Math.max(0, M.done - M.review - M.diffAlbums - M.failed)}</b><span>in orde</span></div><div><b>${c.total}</b><span>na te lopen</span></div></div>
+      ${parts.length ? `<p class="mute" style="margin:0;text-align:center">Na te lopen: ${joinNl(parts)}.</p>` : ''}
+      ${M.links ? `<p class="note" style="margin:0;text-align:center">${n(M.links, 'link', 'links')} naar ${LINK_NAMES} toegevoegd.</p>` : ''}
+      ${M.failed ? `<p class="note" style="margin:0;text-align:center">${n(M.failed, 'album kon', 'albums konden')} niet worden opgehaald. Die komen bij de volgende ronde terug.</p>` : ''}
+      ${c.total ? `<button class="btn red wide" data-round>Alles nalopen · ${c.total}</button><button class="btn ghost wide" data-bg>Later</button>` : '<button class="btn red wide" data-bg>Klaar</button>'}`; } };
   const pause = e => { M.paused = errMsg(e); M.stopped = true; M.running = false; };
   progressSheet();
   for (const id of firstIds) {
@@ -1341,12 +1375,12 @@ async function runMB({ check = true, retryNone = false } = {}) {
         const nLinks = Object.keys(patch).length;
         if (!validYear(cur.year) && det.year) patch.year = det.year;
         let gids = null;
-        if (!albumMains(cur).length && det.genres.length) { const g = await genreIds(det.genres); if (g.length) gids = [...new Set([...(cur.subgenres || []), ...g])]; }
+        if (!albumMains(cur).length && det.genres.length) { const g = await genreIds(mbGenres(det.genres)); if (g.length) gids = [...new Set([...(cur.subgenres || []), ...g])]; }
         if (gids) { const saved = await db.saveAlbum({ ...(find(id) || cur), ...patch, id }, gids); Object.assign(find(id) || cur, saved); }
         else if (Object.keys(patch).length) { await db.updateAlbum(id, patch); Object.assign(find(id) || cur, patch); }
         M.links += nLinks;
         const ds = diffsFor(find(id) || cur, det); const all = readDiffs();
-        if (ds.length) all[id] = ds; else delete all[id]; writeDiffs(all); M.diffs += ds.length;
+        if (ds.length) all[id] = ds; else delete all[id]; writeDiffs(all); M.diffs += ds.length; if (ds.length) M.diffAlbums++;
       } catch (e) { if (isPause(e)) { pause(e); break; } M.failed++; }
       M.done++; drawProgress();
     }
@@ -1357,66 +1391,112 @@ async function runMB({ check = true, retryNone = false } = {}) {
     const df = readDiffs(); for (const id of Object.keys(df)) if (!find(id)) delete df[id]; writeDiffs(df);
   }
   M.running = false; M.finished = true; writeCache(); rerenderMain(); refreshSettings(); drawProgress();
-  if (M.hidden) toast(`${M.paused ? 'Bijwerken gepauzeerd' : 'Bijwerken klaar'}: ${reviewIds().length} om na te lopen, ${n(diffCount(), 'album wijkt', 'albums wijken')} af`, 'Bekijken', progressSheet, 10000);
+  if (M.hidden) toast(`${M.head()}: ${roundCounts().total} om na te lopen`, 'Bekijken', progressSheet, 10000);
 }
 
-// Kandidatenlijst + zoekveld, gedeeld door Nalopen en Opnieuw zoeken
+// ───────────────────────── Alles nalopen: één ronde in vaste volgorde
+// 1 album kiezen (levert vaak al jaar en genre), 2 verschillen, 3 aanvullen wat dan nog ontbreekt. Lege stappen vallen weg.
+let R = null;
+const STEP_NAMES = ['', 'Album kiezen', 'Verschillen', 'Aanvullen'];
+const stepHead = (step, count) => `<div class="stepbar" aria-live="polite"><div class="steprow"><span>Stap ${step} van 3 · ${STEP_NAMES[step]}</span><span>${count}</span></div><div class="progress"><span style="width:${R ? Math.round(R.done / Math.max(1, R.total) * 100) : 0}%"></span></div></div>`;
+const roundFill = () => (R?.only ? fillIds().filter(id => R.only.fi.includes(id)) : fillIds()).filter(id => !R?.skipped.rv.includes(id));
+function openRound(only = null) {
+  const c = roundCounts();
+  const rv = only ? c.rv.filter(id => only.rv.includes(id)) : c.rv;
+  const df = only && !only.df ? [] : c.df;
+  const fi = only ? fillIds().filter(id => only.fi.includes(id)) : c.fi;
+  if (!rv.length && !df.length && !fi.length) { refreshSettings(); return toast('Niets meer na te lopen'); }
+  R = { only, done: 0, total: rv.length + df.length + (only ? fi.length : fillIds().length), chosen: 0, none: 0, diffs: 0, filled: 0, skipped: { rv: [], df: 0, fi: [] } };
+  if (rv.length) return openReview(rv);
+  roundStep(null, 2);
+}
+// Volgende stap met werk; het huidige scherm wordt vervangen (geen extra stap in de terugknop)
+function roundStep(entry, step) {
+  const go = fn => entry ? closeThen(entry, fn) : fn();
+  if (!R) return entry && closeTop();
+  if (step <= 2 && !(R.only && !R.only.df)) { const df = Object.keys(cleanDiffs()); if (df.length) { R.total = R.done + df.length + roundFill().length; return go(openCheck); } }
+  if (step <= 3) { const fi = roundFill(); if (fi.length) { R.total = R.done + fi.length; return go(() => openFill(fi, true)); } }
+  go(roundEnd);
+}
+function roundEnd() {
+  const r = R; if (!r) return;
+  const sk = r.skipped; sk.rv = sk.rv.filter(find); sk.fi = sk.fi.filter(find);
+  const nsk = new Set([...sk.rv, ...sk.fi]).size + sk.df, nf = noneIds().length;
+  const parts = [r.chosen ? n(r.chosen, 'album', 'albums') + ' gekozen' : '', r.diffs ? n(r.diffs, 'album', 'albums') + ' met verschillen verwerkt' : '', r.filled ? n(r.filled, 'album', 'albums') + ' aangevuld' : ''].filter(Boolean);
+  const txt = (parts.length ? joinNl(parts) + '.' : '') + (nsk ? ` ${nsk} overgeslagen.` : '');
+  const entry = screen(`<header class="head">${back()}<h1>Alles nalopen</h1></header><div class="body"><div class="impdone" style="padding-top:60px"><div class="spin still"></div><h3 tabindex="-1" data-focus>${nsk || nf ? 'Ronde klaar' : 'Collectie op orde'}</h3>
+      ${txt ? `<p class="mute">${txt.trim()[0].toUpperCase() + txt.trim().slice(1)}</p>` : ''}
+      ${nf ? `<p class="note" style="margin:0">${n(nf, 'album is', 'albums zijn')} niet gevonden in MusicBrainz. Die kun je opnieuw laten opzoeken.</p>` : ''}</div>
+    ${nsk ? `<button class="btn red wide" data-again>${nsk} overgeslagen nog een keer</button>` : ''}
+    ${nf ? `<button class="btn ${nsk ? '' : 'red'} wide" data-retry>Niet gevonden opnieuw opzoeken</button>` : ''}
+    <button class="btn ${nsk || nf ? 'ghost' : 'red'} wide" data-close>Klaar</button></div>`, { label: 'Alles nalopen' });
+  const el = entry.el; onClosed(entry, () => { if (R === r) R = null; refreshSettings(); });
+  el.addEventListener('click', e => {
+    if (e.target.closest('[data-again]')) { const o = { rv: [...sk.rv], df: sk.df > 0, fi: [...sk.fi] }; R = null; return closeThen(entry, () => openRound(o)); }
+    if (e.target.closest('[data-retry]')) return closeTop(1, () => runMB({ check: false, retryNone: true }));
+  });
+  setTimeout(() => $('h3', el)?.focus({ preventScroll: true }), 40);
+}
+
+// Kandidatenlijst + zoekveld, gedeeld door Album kiezen en Opnieuw zoeken
 const candHtml = (list, sel, ownId) => list.length ? `<p class="sec-title">Kies het juiste album</p>` + list.map((c, k) => { const dup = linkedElsewhere(c.mbid, ownId);
   return `<div class="result ${sel === k ? 'picked' : ''}" data-pick="${k}" role="button" tabindex="0" aria-pressed="${sel === k}"><div class="cv"><img loading="lazy" alt="" src="${coverUrl(c.mbid, 250)}" onload="this.classList.add('ok')" onerror="this.remove()"></div><div class="tx"><div class="t">${esc(c.title)}</div><div class="s">${esc(c.artist)}${c.year ? ' · ' + c.year : ''}${c.type ? ' · ' + esc(c.type) : ''}${dup ? ' · <span class="err">al in je lijst</span>' : ''}</div></div></div>`; }).join('') : '';
 const searchRow = q => `<div class="srow"><label class="searchbox">${ic('search', 'xs')}<input data-rq value="${esc(q)}" aria-label="Zoeken in MusicBrainz" enterkeyhint="search"></label><button class="btn" data-rsearch>Zoeken</button></div>`;
 const switchRow = (key, label, sub, on) => `<button class="item" data-tgl="${key}" role="switch" aria-checked="${on}"><span class="grow">${label}${sub ? `<span class="sub">${sub}</span>` : ''}</span><span class="switch ${on ? 'on' : ''}"></span></button>`;
+// "Wordt: …" bij Naam overnemen, als de naam echt verandert
+const nameSub = (a, c) => { if (!c) return 'Naam en artiest zoals in MusicBrainz';
+  const t = c.title && c.title !== a.title, r = c.artist && c.artist !== a.artist;
+  return t && r ? `Wordt: ${esc(c.artist)} – ${esc(c.title)}` : t ? `Wordt: ${esc(c.title)}` : r ? `Wordt: ${esc(c.artist)}` : 'Naam blijft gelijk'; };
 
-// Nalopen: vaste teller, zoekknop, naam overnemen, samenvatting met "overgeslagen nog een keer"
-function openReview(onlyIds) {
-  const ids = onlyIds || reviewIds(); if (!ids.length) return toast('Niets na te lopen');
-  const total = ids.length; let i = 0, chosen = 0, none = 0, takeName = true, busy = false, seq = 0, cur = null, list = [];
-  const skipped = [];
-  const entry = screen(`<header class="head">${back()}<h1>Nalopen</h1></header><div class="body" id="rvb"></div>`, { label: 'Nalopen' });
-  const el = entry.el; onClosed(entry, refreshSettings);
-  const lock = on => { busy = on; el.querySelectorAll('#rvb button, #rvb input').forEach(b => b.disabled = on); el.querySelectorAll('#rvb [data-pick]').forEach(b => b.setAttribute('aria-disabled', on)); };
-  const finish = () => { cur = null; $('#rvb', el).innerHTML = `<div class="impdone" style="padding-top:40px"><div class="spin still"></div><h3 tabindex="-1">Alles nagelopen</h3><p class="mute">${chosen} gekozen, ${none} geen van deze, ${skipped.length} overgeslagen.</p>
-      ${none ? '<p class="note" style="margin:0">Albums met “Geen van deze” kun je later opnieuw laten opzoeken via Bijwerken via MusicBrainz.</p>' : ''}</div>
-      ${skipped.length ? `<button class="btn red wide" data-again>${n(skipped.length, 'overgeslagen album', 'overgeslagen albums')} nog een keer</button>` : ''}<button class="btn wide" data-close>Klaar</button>`;
-    $('#rvb h3', el).focus({ preventScroll: true }); };
-  const drawCands = (msg) => { $('#cands', el).innerHTML = msg || candHtml(list, null, cur.id) || `<p class="mute">${cur.err ? esc(cur.err) : 'Niets gevonden in MusicBrainz. Pas de zoekterm aan en tik op Zoeken.'}</p>`; };
+// Stap 1 · Album kiezen: album aantikken, dan "Kiezen en verder"
+function openReview(ids) {
+  const total = ids.length; let i = 0, takeName = true, busy = false, seq = 0, cur = null, list = [], sel = null;
+  const entry = screen(`<header class="head">${back()}<h1>Alles nalopen</h1></header><div class="body" id="rvb"></div>`, { label: 'Alles nalopen · album kiezen' });
+  const el = entry.el; onClosed(entry, refreshSettings); const myR = R, live = () => el.isConnected && R === myR;
+  const lock = on => { busy = on; el.querySelectorAll('#rvb button, #rvb input').forEach(b => b.disabled = on); el.querySelectorAll('#rvb [data-pick]').forEach(b => b.setAttribute('aria-disabled', on)); if (!on) drawB(); };
+  const drawB = () => { const b = $('[data-choose]', el); if (b) b.disabled = busy || sel == null || !!linkedElsewhere(list[sel]?.mbid, cur?.id); };
+  const drawT = () => { const a = cur && find(cur.id); if (a) $('#rvt', el).innerHTML = switchRow('name', 'Naam overnemen', nameSub(a, sel != null ? list[sel] : null), takeName); };
+  const drawCands = (msg) => { $('#cands', el).innerHTML = msg || candHtml(list, sel, cur.id) || `<p class="mute">${cur.err ? esc(cur.err) : 'Niets gevonden in MusicBrainz. Pas de zoekterm aan en tik op Zoeken.'}</p>`; };
   const draw = () => {
-    seq++;
-    while (i < ids.length && !unlinked(ids[i])) i++;
-    if (i >= ids.length) return finish();
+    seq++; sel = null;
+    while (i < ids.length && !unlinked(ids[i])) { i++; R && R.done++; }
+    if (i >= ids.length) return roundStep(entry, 2);
     const a = find(ids[i]); cur = { id: a.id }; list = (readReview()[a.id] || {}).cands || [];
-    $('#rvb', el).innerHTML = `<div class="counter" aria-live="polite"><span>${i + 1} van ${total}</span><span class="progress small"><span style="width:${Math.round(i / total * 100)}%"></span></span></div>
-      <div><div class="et" tabindex="-1">${esc(a.title)}</div><div class="ea">${esc(a.artist)}</div><div class="em">${a.year || ''}${a.year ? ' · ' : ''}uit je lijst</div></div>
+    $('#rvb', el).innerHTML = `${stepHead(1, `${i + 1} van ${total}`)}
+      <div><div class="et" tabindex="-1" data-focus>${esc(a.title)}</div><div class="ea">${esc(a.artist)}</div><div class="em">${a.year || ''}${a.year ? ' · ' : ''}uit je lijst</div></div>
       ${searchRow(a.artist + ' ' + a.title)}
-      <div id="cands"></div>
-      <div class="card">${switchRow('name', 'Naam overnemen', 'Naam en artiest zoals in MusicBrainz', takeName)}</div>
-      <div class="two"><button class="btn" data-skip>Overslaan</button><button class="btn" data-none>Geen van deze</button></div>`;
-    drawCands();
+      <div class="cands"><div id="cands"></div><button class="link" data-none>Geen van deze</button></div>
+      <div class="card" id="rvt"></div>
+      <div class="actionbar"><div class="two"><button class="btn" data-skip>Overslaan</button><button class="btn red" data-choose disabled>Kiezen en verder</button></div></div>`;
+    drawCands(); drawT(); drawB(); bars(el);
     $('.et', el).focus({ preventScroll: true });
   };
   const doSearch = async () => {
     if (busy || !cur) return;
     const q = $('[data-rq]', el).value.trim(); if (!q) return;
-    const my = ++seq, id = cur.id;
+    const my = ++seq, id = cur.id; sel = null; drawT(); drawB();
     drawCands(loading('Zoeken in MusicBrainz…'));
     try { const res = (await searchAlbums(q)).slice(0, 6); if (my !== seq || cur?.id !== id) return; setReview(id, { cands: res }); list = res; cur.err = null; drawCands(); }
     catch (er) { if (my !== seq || cur?.id !== id) return; list = []; cur.err = errMsg(er); drawCands(); }
+    bars(el);
   };
   el.addEventListener('click', async e => {
-    if (e.target.closest('[data-again]')) { const again = [...skipped]; return closeTop(1, () => openReview(again)); }
-    if (busy) return;
+    if (busy || !cur) return;
     const pk = e.target.closest('[data-pick]');
-    if (pk && cur) {
-      const id = cur.id, hit = list[+pk.dataset.pick];
-      if (linkedElsewhere(hit.mbid, id)) return toast(`Dit album staat al in je lijst als ${linkedElsewhere(hit.mbid, id).title}`);
-      seq++; lock(true); pk.innerHTML = loading('Gegevens ophalen…');
-      try { await applyMatch(id, hit, { name: takeName }); setReview(id, null); chosen++; i++; toast(`${find(id)?.title || 'Album'} gekoppeld`); writeCache(); rerenderMain(); refreshSettings(); }
-      catch (er) { toast(er.dup ? er.message : 'Opslaan mislukt: ' + errMsg(er)); }
-      lock(false); return draw();
+    if (pk) { sel = +pk.dataset.pick; const dup = linkedElsewhere(list[sel].mbid, cur.id); if (dup) toast(`Dit album staat al in je lijst als ${dup.title}`); drawCands(); drawT(); drawB(); return $(`[data-pick="${sel}"]`, el)?.focus({ preventScroll: true }); }
+    if (!find(cur.id)) { toast('Dit album is intussen verwijderd'); R && R.done++; i++; return draw(); }
+    if (e.target.closest('[data-choose]') && sel != null) {
+      const id = cur.id, hit = list[sel];
+      seq++; lock(true); const b = $('[data-choose]', el); b.innerHTML = '<span class="spin sm"></span> Gegevens ophalen…';
+      try { await applyMatch(id, hit, { name: takeName }); setReview(id, null); writeCache(); rerenderMain(); refreshSettings();
+        if (!live()) return; R && (R.chosen++, R.done++); i++; toast(`Gegevens van ${find(id)?.title || 'het album'} opgehaald`); lock(false); return draw(); }
+      catch (er) { if (!live()) return; if (!find(id)) { toast('Dit album is intussen verwijderd'); R && R.done++; i++; lock(false); return draw(); }
+        toast(er.dup ? er.message : 'Gegevens ophalen mislukt: ' + errMsg(er)); lock(false); b.textContent = 'Kiezen en verder'; return; }
     }
-    const tg = e.target.closest('[data-tgl]'); if (tg) { takeName = !takeName; tg.querySelector('.switch').classList.toggle('on', takeName); tg.setAttribute('aria-checked', takeName); return; }
+    const tg = e.target.closest('[data-tgl]'); if (tg) { takeName = !takeName; drawT(); return $('[data-tgl]', el)?.focus({ preventScroll: true }); }
     if (e.target.closest('[data-rsearch]')) return doSearch();
-    if (e.target.closest('[data-skip]') && cur) { skipped.push(cur.id); i++; return draw(); }
-    if (e.target.closest('[data-none]') && cur) { setReview(cur.id, { cands: [], none: true }); none++; i++; refreshSettings(); return draw(); }
+    if (e.target.closest('[data-skip]')) { R && (R.skipped.rv.push(cur.id), R.done++); i++; return draw(); }
+    if (e.target.closest('[data-none]')) { setReview(cur.id, { cands: [], none: true }); R && (R.none++, R.done++); i++; refreshSettings(); return draw(); }
   });
   el.addEventListener('keydown', e => { if (e.target.matches('[data-rq]') && e.key === 'Enter') { e.preventDefault(); doSearch(); } });
   draw();
@@ -1424,108 +1504,116 @@ function openReview(onlyIds) {
 
 // Opnieuw zoeken vanuit Bewerken: het gekozen album wordt ingevuld in Bewerken; daar controleer je en sla je op.
 function openResearch(a, onApply) {
-  let sel = null, list = [], takeName = true, takeGenres = false, seq = 0, busy = false, msg = '';
+  let sel = null, list = [], takeName = true, takeGenres = false, seq = 0, busy = false, msg = '', gsub = '';
+  const dets = {};
+  const detFor = hit => (dets[hit.mbid] ||= albumDetails(hit).catch(e => { delete dets[hit.mbid]; throw e; }));
   const genreNow = (a.subgenres || []).map(subById).filter(s => s && !isMarker(s)).map(s => s.name).join(', ');
   const { el } = screen(`<header class="head">${back()}<h1>Opnieuw zoeken</h1></header><div class="body" id="rsb">
-    <div><div class="et">${esc(a.title)}</div><div class="ea">${esc(a.artist)}</div><div class="em">${[a.year, a.label, countryName(a.country)].filter(Boolean).map(esc).join(' · ')}${a.musicbrainz_id ? ' · nu gekoppeld' : ''}</div></div>
+    <div><div class="et">${esc(a.title)}</div><div class="ea">${esc(a.artist)}</div><div class="em">${[a.year, a.label, countryName(a.country)].filter(Boolean).map(esc).join(' · ')}${a.musicbrainz_id ? ' · gegevens uit MusicBrainz' : ''}</div></div>
     ${searchRow(a.artist + ' ' + a.title)}<div id="cands" aria-live="polite"></div>
     <div class="card" id="tgls"></div>
     <p class="warn hidden" id="rsw"></p>
     <p class="note" style="margin:0">Hoes, jaar, label, land en ontbrekende links van het gekozen album worden ingevuld in Bewerken. Daar controleer je alles en sla je op.</p>
-    <button class="btn red wide" data-apply disabled>Invullen in Bewerken</button></div>`, { label: 'Opnieuw zoeken in MusicBrainz' });
+    <div class="actionbar"><button class="btn red wide" data-apply disabled>Invullen in Bewerken</button></div></div>`, { label: 'Opnieuw zoeken in MusicBrainz' });
   const drawC = () => { $('#cands', el).innerHTML = msg || candHtml(list, sel, a.id) || '<p class="mute">Niets gevonden. Pas de zoekterm aan en tik op Zoeken.</p>'; };
-  const drawT = () => { $('#tgls', el).innerHTML = switchRow('name', 'Naam overnemen', sel != null && list[sel].title !== a.title ? `Wordt “${esc(list[sel].title)}”` : 'Naam en artiest zoals in MusicBrainz', takeName)
-    + switchRow('genres', 'Ook genres vervangen', genreNow ? 'Nu: ' + esc(genreNow) : 'Nu: geen genres', takeGenres); };
+  const drawT = () => { $('#tgls', el).innerHTML = switchRow('name', 'Naam overnemen', nameSub(a, sel != null ? list[sel] : null), takeName)
+    + switchRow('genres', 'Genres overnemen', sel == null ? (genreNow ? 'Nu: ' + esc(genreNow) : 'Nu: geen genres') : gsub, takeGenres); };
   const drawB = () => {
     const dup = sel != null && linkedElsewhere(list[sel].mbid, a.id); const w = $('#rsw', el);
     w.classList.toggle('hidden', !dup); w.innerHTML = dup ? `${ic('info', 'xs')} Dit album staat al in je lijst als ${esc(dup.artist)} – ${esc(dup.title)}. <button class="link" data-dup="${dup.id}">Bekijken</button>` : '';
     $('[data-apply]', el).disabled = sel == null || busy || !!dup;
   };
+  // Genres van het gekozen album ophalen, zodat de schakelaar zegt wat het wordt
+  const loadGenres = () => {
+    if (sel == null) return; const hit = list[sel]; gsub = 'Genres ophalen…'; drawT();
+    detFor(hit).then(det => { if (list[sel] !== hit) return; const g = mbGenres(det.genres).map(genreName); gsub = g.length ? 'Wordt: ' + esc(g.join(', ')) : 'MusicBrainz heeft geen genres'; drawT(); })
+      .catch(() => { if (list[sel] === hit) { gsub = 'Genres konden niet worden opgehaald'; drawT(); } });
+  };
   const doSearch = async q => {
     const my = ++seq; msg = loading('Zoeken in MusicBrainz…'); sel = null; drawC(); drawT(); drawB();
     try { const res = (await searchAlbums(q || { artist: a.artist, title: a.title })).slice(0, 6); if (my !== seq) return; list = res; msg = ''; const k = list.findIndex(c => c.mbid === a.musicbrainz_id); sel = k < 0 ? null : k; }
     catch (er) { if (my !== seq) return; list = []; msg = `<p class="err">${esc(errMsg(er))}</p>`; }
-    drawC(); drawT(); drawB();
+    drawC(); drawT(); drawB(); loadGenres(); bars(el);
   };
   el.addEventListener('click', async e => {
     const dp = e.target.closest('[data-dup]'); if (dp) return openDetail(find(dp.dataset.dup));
     if (busy) return;
-    const pk = e.target.closest('[data-pick]'); if (pk) { sel = +pk.dataset.pick; drawC(); drawT(); drawB(); return; }
+    const pk = e.target.closest('[data-pick]'); if (pk) { sel = +pk.dataset.pick; drawC(); drawT(); drawB(); loadGenres(); return; }
     const tg = e.target.closest('[data-tgl]'); if (tg) { if (tg.dataset.tgl === 'name') takeName = !takeName; else takeGenres = !takeGenres; drawT(); return; }
     if (e.target.closest('[data-rsearch]')) return doSearch($('[data-rq]', el).value.trim());
     const b = e.target.closest('[data-apply]');
     if (b && sel != null) {
       busy = true; drawB(); b.innerHTML = '<span class="spin sm"></span> Gegevens ophalen…';
       const hit = list[sel];
-      try { const det = await albumDetails(hit); closeTop(1, () => onApply(det, hit, { name: takeName, genres: takeGenres })); }
+      try { const det = await detFor(hit); closeTop(1, () => onApply(det, hit, { name: takeName, genres: takeGenres })); }
       catch (er) { toast('Ophalen mislukt: ' + errMsg(er)); busy = false; b.textContent = 'Invullen in Bewerken'; drawB(); }
     }
   });
   el.addEventListener('keydown', e => { if (e.target.matches('[data-rq]') && e.key === 'Enter') { e.preventDefault(); doSearch(e.target.value.trim()); } });
-  drawT(); doSearch();
+  drawT(); bars(el); doSearch();
 }
 
-// Verschillen: alleen wat afwijkt. Aangevinkt → waarde uit MusicBrainz; uitgevinkt → genegeerd, komt niet terug.
+// Stap 2 · Verschillen: per verschil kiezen tussen jouw versie en MusicBrainz (of het voorstel). Jouw versie komt daarna niet meer terug.
 function openCheck() {
-  const res = readDiffs();
-  for (const id of Object.keys(res)) {
-    const a = find(id); if (!a) { delete res[id]; continue; }
-    res[id] = res[id].filter(d => String(a[d.field] ?? '') === String(d.old ?? '') && !ignored(id, d.field, d.new));
-    if (!res[id].length) delete res[id];
-  }
-  writeDiffs(res);
-  const ids = Object.keys(res); if (!ids.length) { refreshSettings(); return toast('Geen verschillen meer'); }
-  let filter = 'all', busy = false;
-  const entry = screen(`<header class="head">${back()}<h1>Verschillen</h1></header><div class="body" id="ckb"></div>`, { label: 'Verschillen met MusicBrainz' });
-  const el = entry.el; onClosed(entry, refreshSettings);
-  const match = d => filter === 'all' || d.field === filter || (filter === 'name' && isName(d.field));
-  const count = f => ids.reduce((k, id) => k + res[id].filter(d => f === 'all' || d.field === f || (f === 'name' && isName(d.field))).length, 0);
+  const res = cleanDiffs(); const ids = Object.keys(res);
+  if (!ids.length) return roundStep(null, 3);
+  let busy = false;
+  const entry = screen(`<header class="head">${back()}<h1>Alles nalopen</h1></header><div class="body" id="ckb"></div>`, { label: 'Alles nalopen · verschillen' });
+  const el = entry.el; onClosed(entry, refreshSettings); const myR = R, live = () => el.isConnected && R === myR;
+  const pickOf = d => d.pick || (d.on ? 'mb' : 'mine');
+  const opt = (id, k, side, cap, val, on) => `<button class="opt ${on ? 'on' : ''}" data-ck="${id}:${k}:${side}" aria-pressed="${on}"><span class="cap">${cap}</span><span class="val">${val}</span></button>`;
+  const rowOf = (id, d, k) => {
+    const p = pickOf(d);
+    if (d.field === 'genre') return `<div class="ckrow2" role="group" aria-label="${esc(d.old)}, los hoofdgenre"><p class="ckl">${esc(d.old)} · los hoofdgenre</p><div class="choice">${opt(id, k, 'mine', 'Jouw versie', `${esc(d.old)} houden`, p === 'mine')}${opt(id, k, 'mb', 'Voorstel', 'Weghalen', p === 'mb')}</div></div>`;
+    const mine = d.old != null && d.old !== '' ? esc(showVal(d.field, d.old)) : '<span class="mute">leeg</span>';
+    return `<div class="ckrow2" role="group" aria-label="${FIELD_LABEL[d.field]}"><p class="ckl">${FIELD_LABEL[d.field]}</p><div class="choice">${opt(id, k, 'mine', 'Jouw versie', mine, p === 'mine')}${opt(id, k, 'mb', 'MusicBrainz', esc(showVal(d.field, d.new)), p === 'mb')}</div></div>`;
+  };
   const draw = () => {
-    const vis = ids.flatMap(id => res[id].filter(match)); const on = vis.filter(d => d.on).length, off = vis.length - on;
-    const pills = [['all', 'Alles'], ['name', 'Naam'], ['year', 'Jaar'], ['label', 'Label'], ['country', 'Land']].filter(([f]) => f === 'all' || count(f))
-      .map(([f, l]) => `<button class="chip ${filter === f ? 'sel' : ''}" data-flt="${f}" aria-pressed="${filter === f}">${l}<span class="cnt">${count(f)}</span></button>`).join('');
-    const cards = ids.map(id => {
-      const a = find(id); const ds = res[id].map((d, k) => ({ ...d, k })).filter(match); if (!ds.length) return '';
-      return `<div class="card ckcard"><div class="ckhead">${cover(a, 250)}<div class="grow"><b>${esc(a.title)}</b><span class="sub">${esc(a.artist)}</span></div></div>
-        ${ds.map(d => `<button class="ckrow" data-ck="${id}:${d.k}" role="checkbox" aria-checked="${d.on}"><span class="check ${d.on ? 'on' : ''}">${ic('check', 'xs')}</span><span class="ckf">${FIELD_LABEL[d.field]}</span><span class="grow">${d.old != null && d.old !== '' ? `<s class="mute">${esc(showVal(d.field, d.old))}</s>` : '<span class="mute">leeg</span>'}<span>${esc(showVal(d.field, d.new))}</span></span></button>`).join('')}</div>`;
-    }).join('');
-    const label = on && off ? `${n(on, 'wijziging', 'wijzigingen')} overnemen, ${off} negeren` : on ? `${n(on, 'wijziging', 'wijzigingen')} overnemen` : `${n(off, 'verschil', 'verschillen')} negeren`;
-    $('#ckb', el).innerHTML = `<div class="chips">${pills}</div>
-      <p class="note" style="margin:0">Aangevinkt: de waarde uit MusicBrainz wordt overgenomen. Uitgevinkt: jouw schrijfwijze blijft en dit verschil komt niet meer terug.${filter !== 'all' ? ' Alleen wat je in dit filter ziet, wordt verwerkt.' : ''}</p>${cards}
-      <button class="btn red wide" data-applyck ${vis.length && !busy ? '' : 'disabled'}>${label}</button>`;
+    $('#ckb', el).innerHTML = stepHead(2, n(ids.length, 'album', 'albums')).replace('class="stepbar"', 'class="stepbar" tabindex="-1" data-focus') + ids.map(id => { const a = find(id); if (!a) return '';
+      return `<div class="card ckcard"><div class="ckhead">${cover(a, 250)}<div class="grow"><b>${esc(a.title)}</b><span class="sub">${esc(a.artist)}</span></div></div>${res[id].map((d, k) => rowOf(id, d, k)).join('')}</div>`; }).join('')
+      + `<div class="actionbar"><div class="two"><button class="btn" data-ckskip>Overslaan</button><button class="btn red" data-applyck>Opslaan en verder</button></div></div>`;
+    bars(el);
   };
   el.addEventListener('click', async e => {
     if (busy) return;
-    const f = e.target.closest('[data-flt]'); if (f) { filter = f.dataset.flt; return draw(); }
-    const c = e.target.closest('[data-ck]'); if (c) { const [id, k] = c.dataset.ck.split(':'); res[id][+k].on = !res[id][+k].on; writeDiffs(res); draw(); return $(`[data-ck="${id}:${k}"]`, el)?.focus({ preventScroll: true }); }
+    const c = e.target.closest('[data-ck]');
+    if (c) { const [id, k, side] = c.dataset.ck.split(':'); const d = res[id]?.[+k]; if (!d) return; d.pick = side; delete d.on; writeDiffs(res);
+      c.parentElement.querySelectorAll('.opt').forEach(o => { const on = o === c; o.classList.toggle('on', on); o.setAttribute('aria-pressed', on); }); return; }
+    if (e.target.closest('[data-ckskip]')) { if (R) { R.skipped.df += ids.length; R.done += ids.length; } return roundStep(entry, 3); }
     const b = e.target.closest('[data-applyck]'); if (!b) return;
-    busy = true; b.disabled = true; b.innerHTML = '<span class="spin sm"></span> Verwerken…';
+    busy = true; b.disabled = true; b.innerHTML = '<span class="spin sm"></span> Opslaan…';
     let done = 0, failed = null; const ign = readJ(IGNORE_KEY);
     for (const id of [...ids]) {
-      const a = find(id); const vis = res[id].filter(match); if (!a || !vis.length) continue;
-      const patch = {}; for (const d of vis) if (d.on) patch[d.field] = d.new;
+      const a = find(id); const ds = res[id] || [];
+      if (!a) { ids.splice(ids.indexOf(id), 1); delete res[id]; continue; }
+      const patch = {}, drop = new Set();
+      for (const d of ds) if (pickOf(d) === 'mb') { if (d.field === 'genre') drop.add(d.main); else patch[d.field] = d.new; }
       try {
-        if (Object.keys(patch).length) { await db.updateAlbum(id, patch); Object.assign(find(id) || a, patch); done++; }
-        for (const d of vis) if (!d.on) (ign[id] ||= {})[d.field] = d.new;
-        res[id] = res[id].filter(d => !vis.includes(d)); if (!res[id].length) { delete res[id]; ids.splice(ids.indexOf(id), 1); }
+        if (drop.size) {
+          const keepIds = (a.subgenres || []).filter(sid => { const s = subById(sid); return !(s && isMarker(s) && s.mains.some(m => drop.has(m))); });
+          const saved = await db.saveAlbum({ ...a, ...patch, id }, keepIds); Object.assign(find(id) || a, saved);
+        } else if (Object.keys(patch).length) { await db.updateAlbum(id, patch); Object.assign(find(id) || a, patch); }
+        for (const d of ds) if (pickOf(d) === 'mine') (ign[id] ||= {})[d.field === 'genre' ? 'genre' + d.main : d.field] = d.field === 'genre' ? 'keep' : d.new;
+        delete res[id]; ids.splice(ids.indexOf(id), 1); done++;
       } catch (er) { failed = errMsg(er); break; }
     }
-    writeJ(IGNORE_KEY, ign); writeDiffs(res); writeCache(); rerenderMain(); busy = false;
-    toast(failed ? `Opslaan mislukt: ${failed}${done ? ` (${n(done, 'album', 'albums')} wel bijgewerkt)` : ''}` : done ? `${n(done, 'album', 'albums')} bijgewerkt` : 'Verschillen genegeerd');
-    if (!ids.length) return closeTop();
-    if (!ids.some(id => res[id].some(match))) filter = 'all';
-    draw();
+    writeJ(IGNORE_KEY, ign); writeDiffs(res); writeCache(); rerenderMain();
+    if (!live()) return refreshSettings();
+    if (R) { R.diffs += done; R.done += done; }
+    if (failed) { busy = false; toast(`Opslaan mislukt: ${failed}${done ? ` (${n(done, 'album', 'albums')} wel bijgewerkt)` : ''}`); return draw(); }
+    toast(`${n(done, 'album', 'albums')} bijgewerkt`);
+    roundStep(entry, 3);
   });
   draw();
 }
 
-// Koppelen aan Qobuz: zoeken in de Qobuz-speler, link plakken
+// Linken met Qobuz: zoeken in de Qobuz-speler, link plakken
 // Elke Qobuz-albumlink (winkel, speler of deellink) → app-link open.qobuz.com/album/<nummer>
 const qobuzLink = u => { const m = String(u || '').match(/https?:\/\/(?:[a-z]+\.)?qobuz\.com\/(?:[a-z]{2}-[a-z]{2}\/)?album\/(?:[^/?#\s]+\/)?([a-z0-9]+)(?=[^a-z0-9_-]|$)/i); return m ? `https://open.qobuz.com/album/${m[1]}` : null; };
 const qobuzSearch = a => SEARCH_URL.qobuz(encodeURIComponent(`${a.artist} ${a.title}`));
 // Afspelen zonder Qobuz-link: zoeken, link plakken, daarna afspelen in de app
 function openQobuzLink(a) {
-  sheet(`<div class="qlink"><h3 style="margin:0;text-align:center" id="qlt">Nog niet gekoppeld aan Qobuz</h3><p class="mute" style="margin:0;text-align:center">${esc(a.title)} · ${esc(a.artist)}</p>
+  sheet(`<div class="qlink"><h3 style="margin:0;text-align:center" id="qlt">Nog geen Qobuz-link</h3><p class="mute" style="margin:0;text-align:center">${esc(a.title)} · ${esc(a.artist)}</p>
     <div id="qlb"><button class="btn red wide" data-qsearch>${ic('search', 's')} Zoek in Qobuz</button>
     <input class="input" data-qpaste placeholder="Plak hier de link van het album" autocomplete="off" inputmode="url" aria-label="Qobuz-link voor ${esc(a.title)}">
     <p class="note" style="margin:0">Zoek het album op, kopieer de link uit de adresbalk (of in de Qobuz-app via Delen › Link kopiëren) en plak hem hier. Daarna speelt de afspeelknop het album direct af in de Qobuz-app.</p></div></div>`, el => {
@@ -1538,7 +1626,7 @@ function openQobuzLink(a) {
       const v = inp.value.trim(); if (!v || v === last) return; last = v;
       const url = qobuzLink(v); if (!url) return toast('Dat is geen Qobuz-albumlink');
       try { await db.updateAlbum(a.id, { qobuz_url: url }); (find(a.id) || a).qobuz_url = url; a.qobuz_url = url; writeCache(); rerenderMain(); refreshSettings();
-        $('#qlt', el).textContent = 'Gekoppeld aan Qobuz';
+        $('#qlt', el).textContent = 'Qobuz-link opgeslagen';
         $('#qlb', el).innerHTML = `<p class="note" style="margin:0">Voortaan speelt de afspeelknop dit album direct af in de Qobuz-app.</p><button class="btn red wide" data-qplay>${ic('play', 's')} Afspelen in Qobuz</button>`;
         $('[data-qplay]', el).focus(); }
       catch (er) { last = ''; toast('Opslaan mislukt: ' + errMsg(er)); }
@@ -1549,15 +1637,15 @@ function openQobuzLink(a) {
 }
 function openQobuzLinks() {
   const ids = S.albums.filter(a => !a.qobuz_url).sort(byArtist).map(a => a.id);
-  if (!ids.length) return toast('Alle albums zijn gekoppeld aan Qobuz');
-  const entry = screen(`<header class="head">${back()}<h1>Koppelen aan Qobuz</h1></header><div class="body" id="qbb">
+  if (!ids.length) return toast('Alle albums hebben een Qobuz-link');
+  const entry = screen(`<header class="head">${back()}<h1>Linken met Qobuz</h1></header><div class="body" id="qbb">
     <div class="counter" id="qbc" aria-live="polite"></div>
     <p class="note" style="margin:0">Tik op “Zoek in Qobuz”, open het album en kopieer de link uit de adresbalk (of in de Qobuz-app via Delen › Link kopiëren). Plak hem hier.</p>
     ${ids.map(id => { const a = find(id); return `<div class="card qbcard"><div class="ckhead">${cover(a, 250)}<div class="grow"><b>${esc(a.title)}</b><span class="sub">${esc(a.artist)}${a.year ? ' · ' + a.year : ''}</span></div><button class="btn small" data-qs="${id}">Zoek in Qobuz</button></div>
-      <div class="qbin"><input class="input" data-ql="${id}" placeholder="Plak hier de Qobuz-link" autocomplete="off" inputmode="url" aria-label="Qobuz-link voor ${esc(a.title)}"><span class="ok hidden">${ic('check', 's')}</span></div></div>`; }).join('')}</div>`, { label: 'Koppelen aan Qobuz' });
+      <div class="qbin"><input class="input" data-ql="${id}" placeholder="Plak hier de Qobuz-link" autocomplete="off" inputmode="url" aria-label="Qobuz-link voor ${esc(a.title)}"><span class="ok hidden">${ic('check', 's')}</span></div></div>`; }).join('')}</div>`, { label: 'Linken met Qobuz' });
   const el = entry.el; onClosed(entry, refreshSettings);
   const counter = () => { const linked = S.albums.filter(a => a.qobuz_url).length;
-    $('#qbc', el).innerHTML = `<span>${linked} van ${S.albums.length} gekoppeld</span><span class="progress small"><span style="width:${Math.round(linked / Math.max(1, S.albums.length) * 100)}%"></span></span>`; };
+    $('#qbc', el).innerHTML = `<span>${linked} van ${S.albums.length} met link</span><span class="progress small"><span style="width:${Math.round(linked / Math.max(1, S.albums.length) * 100)}%"></span></span>`; };
   el.addEventListener('click', e => { const b = e.target.closest('[data-qs]'); if (!b) return; const a = find(b.dataset.qs); if (a) window.open(qobuzSearch(a), '_blank', 'noopener'); });
   const save = async inp => {
     const a = find(inp.dataset.ql); if (!a || inp.dataset.busy) return;
@@ -1566,7 +1654,7 @@ function openQobuzLinks() {
     if (url && url === a.qobuz_url) return;
     if (!url) { if (inp.dataset.bad !== v) toast('Dat is geen Qobuz-albumlink'); inp.dataset.bad = v; return; }
     inp.dataset.busy = 1;
-    try { await db.updateAlbum(a.id, { qobuz_url: url }); (find(a.id) || a).qobuz_url = url; inp.value = url; inp.nextElementSibling.classList.remove('hidden'); counter(); writeCache(); toast(`${a.title} gekoppeld aan Qobuz`);
+    try { await db.updateAlbum(a.id, { qobuz_url: url }); (find(a.id) || a).qobuz_url = url; inp.value = url; inp.nextElementSibling.classList.remove('hidden'); counter(); writeCache(); toast(`Qobuz-link opgeslagen voor ${a.title}`);
       const all = [...el.querySelectorAll('[data-ql]')]; const next = all.slice(all.indexOf(inp) + 1).find(x => !x.value.trim());
       if (next) { next.closest('.qbcard').scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => next.focus({ preventScroll: true }), 300); } }
     catch (er) { toast('Opslaan mislukt: ' + errMsg(er)); }
@@ -1583,11 +1671,11 @@ const needsFill = a => !validYear(a.year) || !albumMains(a).length;
 const fillIds = () => S.albums.filter(needsFill).sort(byArtist).map(a => a.id);
 // Hoofdgenres zonder subgenre: via de verborgen "marker"-subgenres met de naam van het hoofdgenre
 async function markerIds(mainIds) { return genreIds(mainIds.map(m => mainById(m)?.name).filter(Boolean)); }
-function openFill(onlyIds) {
+function openFill(onlyIds, round = false) {
   const ids = onlyIds || fillIds(); if (!ids.length) return toast('Alle albums hebben een jaar en een hoofdgenre');
   const total = ids.length; let i = 0, done = 0, busy = false, seq = 0, cur = null; const skipped = [];
-  const entry = screen(`<header class="head">${back()}<h1>Aanvullen</h1></header><div class="body" id="fib"></div>`, { label: 'Aanvullen' });
-  const el = entry.el; onClosed(entry, refreshSettings);
+  const entry = screen(`<header class="head">${back()}<h1>${round ? 'Alles nalopen' : 'Aanvullen'}</h1></header><div class="body" id="fib"></div>`, { label: round ? 'Alles nalopen · aanvullen' : 'Aanvullen' });
+  const el = entry.el; onClosed(entry, refreshSettings); const myR = R, live = () => el.isConnected && (!round || R === myR);
   const finish = () => { cur = null; $('#fib', el).innerHTML = `<div class="impdone" style="padding-top:40px"><div class="spin still"></div><h3 tabindex="-1">Klaar met aanvullen</h3><p class="mute">${done} aangevuld, ${skipped.length} overgeslagen.</p></div>
       ${skipped.length ? `<button class="btn red wide" data-again>${n(skipped.length, 'overgeslagen album', 'overgeslagen albums')} nog een keer</button>` : ''}<button class="btn wide" data-close>Klaar</button>`;
     $('#fib h3', el).focus({ preventScroll: true }); };
@@ -1597,16 +1685,16 @@ function openFill(onlyIds) {
   const draw = () => {
     seq++;
     while (i < ids.length && !(find(ids[i]) && needsFill(find(ids[i])))) i++;
-    if (i >= ids.length) return finish();
+    if (i >= ids.length) return round ? roundStep(entry, 4) : finish();
     const a = find(ids[i]); cur = { id: a.id, needYear: !validYear(a.year), needGenre: !albumMains(a).length, mains: new Set() };
     const my = seq;
-    $('#fib', el).innerHTML = `<div class="counter" aria-live="polite"><span>${i + 1} van ${total}</span><span class="progress small"><span style="width:${Math.round(i / total * 100)}%"></span></span></div>
-      <div><div class="et" tabindex="-1">${esc(a.title)}</div><div class="ea">${esc(a.artist)}</div><div class="em" id="fmeta">${cur.needYear ? 'Jaar onbekend' : a.year}${a.musicbrainz_id ? ' · <span class="spin sm"></span>' : ''}</div></div>
+    $('#fib', el).innerHTML = `${round ? stepHead(3, `${i + 1} van ${total}`) : `<div class="counter" aria-live="polite"><span>${i + 1} van ${total}</span><span class="progress small"><span style="width:${Math.round(i / total * 100)}%"></span></span></div>`}
+      <div><div class="et" tabindex="-1" data-focus>${esc(a.title)}</div><div class="ea">${esc(a.artist)}</div><div class="em" id="fmeta">${cur.needYear ? 'Jaar onbekend' : a.year}${a.musicbrainz_id ? ' · <span class="spin sm"></span>' : ''}</div></div>
       ${cur.needYear ? `<div class="field"><label for="fy">Jaar</label><input class="input" id="fy" data-fy inputmode="numeric" maxlength="4" placeholder="Bijvoorbeeld 2013" autocomplete="off"></div>` : ''}
-      ${cur.needGenre ? `<div><p class="sec-title">Hoofdgenre · kies er minimaal één</p><div class="chips">${S.mains.map(m => `<button class="chip" data-fm="${m.id}" aria-pressed="false">${esc(m.name)}</button>`).join('')}</div></div>` : ''}
+      ${cur.needGenre ? `<div><p class="sec-title">Hoofdgenres · kies er minimaal één</p><div class="chips">${S.mains.map(m => `<button class="chip" data-fm="${m.id}" aria-pressed="false">${esc(m.name)}</button>`).join('')}</div></div>` : ''}
       <p class="note" style="margin:0">Alleen wat ontbreekt wordt gevraagd. “Opslaan en verder” kan pas als alles is ingevuld.</p>
-      <div class="two"><button class="btn" data-fskip>Overslaan</button><button class="btn red" data-fsave disabled>Opslaan en verder</button></div>`;
-    $('.et', el).focus({ preventScroll: true });
+      <div class="actionbar"><div class="two"><button class="btn" data-fskip>Overslaan</button><button class="btn red" data-fsave disabled>Opslaan en verder</button></div></div>`;
+    bars(el); $('.et', el).focus({ preventScroll: true });
     // Wat MusicBrainz weet als hulp tonen (en een jaar alvast invullen)
     if (a.musicbrainz_id) albumDetails({ mbid: a.musicbrainz_id }).then(det => {
       if (my !== seq) return; const m = $('#fmeta', el); if (!m) return;
@@ -1614,7 +1702,7 @@ function openFill(onlyIds) {
       m.innerHTML = parts.join(' · ');
       const fy = $('[data-fy]', el); if (fy && det.year && !fy.value) { fy.value = det.year; drawBtn(); }
       // Hoofdgenres die uit de MusicBrainz-genres volgen alvast aanzetten
-      if (cur.needGenre && !cur.mains.size) { for (const g of det.genres) { const mg = mainFor(g); for (const m of mg ? [mg.id] : guessMains(genreName(g))) setMain(m, true); } drawBtn(); }
+      if (cur.needGenre && !cur.mains.size) { for (const g of mbGenres(det.genres)) { const mg = mainFor(g); for (const m of mg ? [mg.id] : guessMains(genreName(g))) setMain(m, true); } drawBtn(); }
     }).catch(() => { if (my === seq) { const m = $('#fmeta', el); if (m) m.textContent = cur.needYear ? 'Jaar onbekend' : a.year; } });
   };
   el.addEventListener('input', e => { if (e.target.matches('[data-fy]')) drawBtn(); });
@@ -1624,7 +1712,7 @@ function openFill(onlyIds) {
     if (busy || !cur) return;
     const c = e.target.closest('[data-fm]');
     if (c) { const m = +c.dataset.fm; setMain(m, !cur.mains.has(m)); return drawBtn(); }
-    if (e.target.closest('[data-fskip]')) { skipped.push(cur.id); i++; return draw(); }
+    if (e.target.closest('[data-fskip]')) { skipped.push(cur.id); if (round && R) { R.skipped.fi.push(cur.id); R.done++; } i++; return draw(); }
     if (e.target.closest('[data-fsave]') && ready()) {
       busy = true; drawBtn(); const b = $('[data-fsave]', el); b.innerHTML = '<span class="spin sm"></span> Opslaan…';
       const id = cur.id, a = find(id);
@@ -1635,9 +1723,11 @@ function openFill(onlyIds) {
           const ids2 = [...new Set([...(a.subgenres || []), ...await markerIds([...cur.mains])])];
           const saved = await db.saveAlbum({ ...(find(id) || a), ...patch, id }, ids2); Object.assign(find(id) || a, saved);
         } else { await db.updateAlbum(id, patch); Object.assign(find(id) || a, patch); }
-        done++; i++; writeCache(); rerenderMain(); refreshSettings(); toast(`${a.title} aangevuld`);
+        writeCache(); rerenderMain(); refreshSettings();
+        if (!live()) return;
+        done++; if (round && R) { R.filled++; R.done++; } i++; toast(`${a.title} aangevuld`);
         busy = false; draw();
-      } catch (er) { toast('Opslaan mislukt: ' + errMsg(er)); busy = false; b.textContent = 'Opslaan en verder'; drawBtn(); }
+      } catch (er) { if (!live()) return; toast('Opslaan mislukt: ' + errMsg(er)); busy = false; b.textContent = 'Opslaan en verder'; drawBtn(); }
     }
   });
   draw();

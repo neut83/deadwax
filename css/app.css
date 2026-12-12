@@ -421,3 +421,53 @@ ul.cl { margin: 0; padding-left: 18px; display: flex; flex-direction: column; ga
 @media (prefers-reduced-motion: reduce) { .sleeve .rec { display: none; } .sleeve.play .cover { animation: none; } }
 
 .btn.ghost { background: transparent; color: var(--mute); }
+
+/* ───── Build 11 */
+.item .grow { gap: 4px; }
+.btn.ghost { color: var(--ink); }
+/* Vaste actiebalk: de hoofdknop blijft onderaan staan */
+.actionbar { position: sticky; bottom: 0; z-index: 4; margin: -20px -20px 0; padding: 20px 20px calc(20px + var(--safe-b)); background: var(--bg); transition: box-shadow .15s; }
+.actionbar.lined { box-shadow: 0 -1px 0 var(--line); }
+.sheet .actionbar { background: var(--surface); margin: -20px -20px 0; }
+.sheet:has(> .actionbar) { padding-bottom: 0; }
+.screen:has(.actionbar), .screen .body:has(> .actionbar) { padding-bottom: 0; }
+@media (max-width: 899px) {
+  .screen > .panel:has(.actionbar) { min-height: 100%; display: flex; flex-direction: column; }
+  .screen > .panel:has(.actionbar) > .body { flex: 1; }
+  .screen .actionbar { margin-top: auto; }
+}
+@media (min-width: 900px) {
+  .actionbar, .sheet .actionbar { margin: -20px -30px 0; padding: 20px 30px 30px; background: var(--surface); }
+  .screen .opt { background: #303036; }
+  .screen .opt.on { background: var(--ink); }
+}
+/* Alles nalopen: kop met stap, teller en balk over de hele ronde */
+.stepbar { display: flex; flex-direction: column; gap: 10px; }
+.steprow { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 600; color: var(--mute); }
+.stepbar .progress { height: 4px; }
+.cands { display: flex; flex-direction: column; gap: 20px; align-items: flex-start; }
+.cands > #cands { align-self: stretch; }
+.result .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Verschillen: kiezen tussen twee versies */
+.ckrow2 { padding: 6px 14px 10px; }
+.ckl { margin: 0 0 6px; font-size: 13px; color: var(--mute); }
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--surface2); text-align: left; min-width: 0; }
+.opt .cap { font-size: 11px; color: var(--mute); }
+.opt .val { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.opt.on { background: var(--ink); color: var(--bg); }
+.opt.on .cap, .opt.on .mute { color: #6B6862; }
+/* Hoofdgenres in Bewerken */
+.chip .x { display: inline-flex; margin-left: 2px; opacity: .7; }
+.chip .x svg.i { width: 14px; height: 14px; }
+.chip.mg .x { color: var(--bg); }
+.chip.locked { opacity: 1; }
+.chip.locked svg.i { width: 14px; height: 14px; }
+.link.tg { display: inline-flex; align-items: center; gap: 6px; text-align: left; }
+.link.tg svg.i { color: var(--mute); }
+.ckhead .grow { min-width: 0; }
+.ckhead .grow b, .ckhead .grow .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 360px) { .actionbar .two .btn { font-size: 14px; padding: 0 10px; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

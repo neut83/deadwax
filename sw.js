@@ -1,6 +1,6 @@
 // Deadwax · service worker. Bewaart de app zelf, zodat hij snel en ook offline opstart.
 // Verhoog VERSION bij elke update: de app haalt dan de nieuwe versie op en ververst zichzelf.
-const VERSION = 'deadwax-0.2-10';
+const VERSION = 'deadwax-0.2-11';
 const COVERS = 'deadwax-covers-v1'; // hoezen: los van app-versies, blijven bewaard bij updates
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/db.js', 'js/mb.js', 'js/ui.js', 'js/genres.js', 'js/icons.js', 'js/config.js', 'js/vendor/supabase.js',

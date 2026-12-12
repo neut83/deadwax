@@ -48,6 +48,7 @@ export function similar(input, subgenres) {
 // Koppelt een genre-naam aan een of meer hoofdgenres (id's 1–15)
 const RULES = [
   [/uk garage|uk-garage|2-step|speed garage|garage house|future garage/, [7]],
+  [/hardcore punk|post-hardcore|d-beat/, [4]],
   [/metal|hardcore|grindcore|djent|sludge|doom|deathcore|metalcore/, [3]], [/punk|emo|screamo/, [4]],
   [/hip ?hop|rap|trap|grime/, [5]], [/r&b|rnb|soul|funk|motown/, [6]],
   [/electro|techno|house|ambient|idm|trance|drum and bass|dubstep|synth|downtempo|trip hop|edm|breakbeat|jungle/, [7]],
