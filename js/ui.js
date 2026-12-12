@@ -37,6 +37,10 @@ addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[role=button]:not(button)')) { e.preventDefault(); e.target.click(); }
 });
 
+// Tab blijft binnen het bovenste blad of de bovenste dialoog
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
+function trap(v, box) { v.addEventListener('keydown', e => { if (e.key !== 'Tab') return; const f = [...box.querySelectorAll(FOCUSABLE)].filter(x => x.offsetParent !== null); if (!f.length) return;
+  const i = f.indexOf(document.activeElement); if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && (i === f.length - 1 || i < 0)) { e.preventDefault(); f[0].focus(); } }); }
 function focusFirst(el) { setTimeout(() => (el.querySelector('[autofocus]') || el.querySelector('[data-focus]') || el.querySelector('h1,h3,[data-close]'))?.focus?.({ preventScroll: true }), 30); }
 
 export function screen(html, { right = false, label = '' } = {}) {
@@ -57,12 +61,15 @@ export function sheet(html, bind, { anchor, cls = '' } = {}) {
   v.innerHTML = `<div class="sheet ${cls}" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div>`;
   document.body.appendChild(v);
   const sh = v.firstElementChild;
-  if (anchor && isDesk()) { const r = anchor.getBoundingClientRect(); sh.style.left = Math.min(r.left, innerWidth - 500) + 'px'; sh.style.top = (r.bottom + 10) + 'px'; }
-  const entry = { el: v, remove: () => { v.remove(); entry.onRemove?.(); } };
+  if (anchor && isDesk()) { const r = anchor.getBoundingClientRect(), w = sh.offsetWidth;
+    sh.style.left = Math.max(10, Math.min(r.left + r.width / 2 > innerWidth / 2 ? r.right - w : r.left, innerWidth - w - 10)) + 'px'; sh.style.top = (r.bottom + 10) + 'px'; }
+  const opener = document.activeElement;
+  const entry = { el: v, remove: () => { v.remove(); entry.onRemove?.(); if (opener?.isConnected && !document.querySelector('.veil')) opener.focus({ preventScroll: true }); } };
   push(entry);
   v.addEventListener('click', e => { if (e.target === v) closeTop(); });
   bind?.(sh, entry);
-  focusFirst(sh);
+  trap(v, sh);
+  setTimeout(() => (sh.querySelector('[autofocus],[data-focus]') || sh.querySelector(FOCUSABLE))?.focus?.({ preventScroll: true }), 30);
   return entry;
 }
 
@@ -72,16 +79,19 @@ export function dialog(html, bind) {
     v.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true">${html}</div>`;
     document.body.appendChild(v);
     let result = false;
-    const entry = { el: v, remove: () => { v.remove(); res(result); } };
+    const opener = document.activeElement;
+    const entry = { el: v, remove: () => { v.remove(); res(result); if (opener?.isConnected) opener.focus({ preventScroll: true }); } };
     push(entry);
+    trap(v, v.firstElementChild);
     const done = r => { result = r; closeTop(); };
     v.addEventListener('click', e => { if (e.target === v || e.target.closest('[data-x]')) done(false); else if (e.target.closest('[data-ok]')) done(bind?.result ? bind.result() : true); });
     bind?.(v.firstElementChild, done);
-    focusFirst(v);
+    setTimeout(() => (v.querySelector('[data-x]') || v.querySelector('[data-ok]'))?.focus({ preventScroll: true }), 30);
   });
 }
-export const confirmDialog = (title, text, okLabel, danger = true) =>
-  dialog(`<h3>${esc(title)}</h3><p>${esc(text)}</p><div class="btns"><button class="btn" data-x>Annuleren</button><button class="btn ${danger ? 'red' : ''}" data-ok>${esc(okLabel)}</button></div>`);
+// De hoofdknop is altijd rood, zoals overal. Regels in de tekst (\n) worden aparte alinea's.
+export const confirmDialog = (title, text, okLabel) =>
+  dialog(`<h3>${esc(title)}</h3>${String(text).split('\n').map(p => `<p>${esc(p)}</p>`).join('')}<div class="btns"><button class="btn" data-x>Annuleren</button><button class="btn red" data-ok>${esc(okLabel)}</button></div>`);
 
 let toastTimer;
 export function toast(msg, actionLabel, action, ms = 4500) {

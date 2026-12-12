@@ -471,3 +471,41 @@ ul.cl { margin: 0; padding-left: 18px; display: flex; flex-direction: column; ga
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ───── Build 12 */
+/* Ritme 10/20/30: rijen, kaarten en tussenruimtes; 4 px alleen binnen een tekstgroep */
+.item { padding: 20px; }
+.sheet .menu .item { padding: 20px 0; }
+.tip { padding: 20px; gap: 10px; }
+.result { gap: 20px; }
+.counter { gap: 10px; }
+.toast { gap: 10px; }
+.ckhead { padding: 10px 20px; gap: 10px; }
+.ckrow2 { padding: 0 20px 20px; }
+.ckl { margin: 0 0 10px; }
+.choice { gap: 10px; }
+.opt { padding: 10px; gap: 4px; }
+.link.tg { gap: 4px; }
+.chip .x { margin-left: 4px; }
+.dialog p + p { margin-top: -10px; }
+/* Mac: kruisje rechts in panelen vanuit het hoofdscherm */
+@media (min-width: 900px) {
+  .screen .head .closer { order: 2; margin-right: -10px; }
+  .screen .head { gap: 10px; }
+  .veil.pop .sheet.menupop { width: 240px; padding: 10px 0; gap: 0; }
+  .veil.pop .sheet.menupop .menu .item { padding: 10px 20px; min-height: 0; font-size: 15px; }
+  .veil.pop .sheet.menupop .menu .item + .item { border-top: 0; }
+  .veil.pop .sheet.menupop .menu .item:hover { background: var(--surface2); }
+  .veil.pop .sheet.viewpop { width: 320px; padding: 20px; }
+}
+/* Review build 12 */
+.chip { max-width: 100%; height: auto; min-height: 32px; padding-top: 6px; padding-bottom: 6px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.taginput .chip { flex-shrink: 1; }
+.fg [data-list]:not(:empty) { margin-top: 10px; }
+.tip.banner { padding: 20px; gap: 10px; }
+.ea, .et, .detail h2, .detail .artist { overflow-wrap: anywhere; }
+@media (min-width: 900px) and (max-width: 1150px) {
+  .row .meta-c, .row .meta-d { display: none; }
+  .head .searchbox { width: 220px; }
+  .head h1 { min-width: 0; }
+}

@@ -5,10 +5,11 @@ export const SUPABASE_URL = 'https://nxmiqdjjdwzscxlsthgv.supabase.co';
 export const SUPABASE_KEY = 'sb_publishable_8LO7qMbCtluSqT8lEdw41A_2kdzETa4';
 
 export const VERSION = '0.2';
-export const BUILD = '11';
-export const BUILD_DATE = '12 december 2026';
+export const BUILD = '12';
+export const BUILD_DATE = '13 december 2026';
 
 export const CHANGELOG = [
+  { title: 'Versie 0.2 · build 12', items: ['Overal het tandwiel in de kop; Lijst afsluiten staat in Instellingen onder Nieuw', 'Filters: subgenre, artiest, land en label zoek je op; geen willekeurige suggesties meer', 'Op de Mac: kruisje rechts bij panelen, pijltje bij Albumdetail, terugpijl bij schermen binnen een paneel', 'Op de Mac openen Weergave en het albummenu als klein paneel onder hun knop', 'Weghalen heet nu Verwijderen', 'Albumdetail: alleen het eerste hoofdgenre is gevuld', 'Rustiger maten en kortere teksten bij Collectie nakijken'] },
   { title: 'Versie 0.2 · build 11', items: ['Bijwerken via MusicBrainz heet nu Collectie nakijken; daarna loop je alles na in één ronde: album kiezen, verschillen, aanvullen', 'Verschillen: per verschil kiezen tussen jouw versie en MusicBrainz', 'Algemene genres als "rock" worden alleen gebruikt als de specifieke genres geen hoofdgenre opleveren; een los hoofdgenre naast je subgenres komt als voorstel bij de verschillen', 'Bewerken: los toegevoegde hoofdgenres weghalen met een kruisje, en Hoofdgenres aanpassen met een slotje bij wat uit een subgenre komt', 'De hoofdknop blijft onderaan staan op lange schermen', 'Koppelen aan Qobuz heet nu Linken met Qobuz'] },
   { title: 'Versie 0.2 · build 10', items: ['Jaar en hoofdgenre zijn verplicht: opslaan kan pas als ze zijn ingevuld', 'Aanvullen: albums zonder jaar of hoofdgenre één voor één invullen', 'Bijwerken via MusicBrainz vult ook bij gekoppelde albums een ontbrekend jaar of hoofdgenre aan', 'Bij het openen van een album schuift de plaat even uit de hoes', 'Op de computer opent Afspelen het album in de Qobuz-app'] },
   { title: 'Versie 0.2 · build 9', items: ['Hoezen worden op je toestel bewaard: daarna direct in beeld, ook offline', 'Hoezen in eigen opslag: kopieer je hoezen naar je eigen Supabase; nieuwe gaan vanzelf', 'Afspelen zonder Qobuz-link: zoeken en link plakken in Deadwax, daarna speelt het album in de Qobuz-app', 'Koppelen aan Qobuz: na plakken staat het volgende album klaar', 'Supabase blijft actief dankzij een dagelijkse ping'] },
