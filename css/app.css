@@ -390,3 +390,34 @@ ul.cl { margin: 0; padding-left: 18px; display: flex; flex-direction: column; ga
 
 .qlink, #qlb { display: flex; flex-direction: column; gap: 20px; }
 .qlink #qlb { gap: 10px; }
+
+/* ───── Build 10 */
+.input.bad { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.err.small { font-size: 12px; display: block; margin-top: 6px; }
+/* Plaat uit de hoes (Albumdetail) */
+.detail { overflow-x: clip; }
+.sleeve { position: relative; isolation: isolate; }
+.sleeve .cover { position: relative; z-index: 1; }
+.sleeve .rec { position: absolute; inset: 1.6%; border-radius: 50%; z-index: 0; pointer-events: none;
+  background: radial-gradient(circle, #0f0f11 0 1.4%, var(--accent) 1.6% 19%, #151517 19.5% 21%, transparent 21.2%),
+    repeating-radial-gradient(circle, #1b1b1e 0 1.1%, #232327 1.3% 1.6%), #1b1b1e;
+  box-shadow: 0 0 0 1px #2a2a2e inset, 0 8px 30px rgba(0,0,0,.45); }
+.sleeve .rec span { position: absolute; left: 50%; top: 39%; transform: translateX(-50%); color: #fff; font-weight: 800; font-size: clamp(7px, 2.2cqi, 11px); letter-spacing: .18em; opacity: .92; }
+.sleeve { container-type: inline-size; }
+.sleeve.play .cover { animation: dw-sleeve 1.5s both; }
+.sleeve.play .rec { animation: dw-record 1.5s both; }
+@keyframes dw-sleeve {
+  0% { transform: translateX(0); animation-timing-function: cubic-bezier(.2,.7,.2,1); }
+  30% { transform: translateX(-29.5%); }
+  70% { transform: translateX(-29.5%); animation-timing-function: cubic-bezier(.45,0,.25,1); }
+  100% { transform: translateX(0); }
+}
+@keyframes dw-record {
+  0% { transform: translateX(0) rotate(0); animation-timing-function: cubic-bezier(.2,.7,.2,1); }
+  30% { transform: translateX(35%) rotate(30deg); }
+  70% { transform: translateX(35%) rotate(30deg); animation-timing-function: cubic-bezier(.45,0,.25,1); }
+  100% { transform: translateX(0) rotate(60deg); }
+}
+@media (prefers-reduced-motion: reduce) { .sleeve .rec { display: none; } .sleeve.play .cover { animation: none; } }
+
+.btn.ghost { background: transparent; color: var(--mute); }
